@@ -10,6 +10,10 @@
 
 要件定義：`TCG_Tournament_Web_Requirements_v0.2.md`（リポジトリ外）
 
+## 大会管理者の方へ
+
+ご自身の Cloudflare アカウント（無料）への設置方法は **[docs/deploy.md](docs/deploy.md)** にまとめています。Node.js のインストールから順に説明しているので、事前の準備は不要です。大会当日の操作は [docs/operations.md](docs/operations.md) を参照してください。
+
 ## 画面
 
 | パス | 役割 |
@@ -30,7 +34,7 @@ npm run dev
 
 ブラウザで `http://localhost:8787/admin/` を開き、`.dev.vars` の `ADMIN_SETUP_TOKEN` を使って初期管理者を登録します。
 
-本番導入は [docs/deploy.md](docs/deploy.md)、大会当日の運用は [docs/operations.md](docs/operations.md) を参照してください。
+本番導入は [docs/deploy.md](docs/deploy.md) を参照してください。
 
 ## テスト
 
