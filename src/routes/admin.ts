@@ -37,13 +37,15 @@ export function registerAdmin(r: Router) {
     const key = `setup:${clientIp(request)}`;
     await checkRateLimit(env, key, 10, LOGIN_WINDOW);
     const body = await readJson(request);
-    const token = str(body.token, 'token', { max: 200 });
-    const username = str(body.username, 'username', { max: 64 });
-    const password = str(body.password, 'password', { min: 10, max: 200 });
+    // 設定ファイルの行（ADMIN_SETUP_TOKEN=...）をそのまま貼り付けた場合も受け付ける
+    const token = str(body.token, 'token', { max: 200 }).replace(/^ADMIN_SETUP_TOKEN\s*=\s*/, '').replace(/^["']|["']$/g, '');
+    // トークンを先に照合し、不一致と入力不備（パスワード長など）を区別して伝える
     if (!env.ADMIN_SETUP_TOKEN || !timingSafeEqual(token, env.ADMIN_SETUP_TOKEN)) {
       await recordFailure(env, key, LOGIN_WINDOW);
       throw new HttpError(403, 'invalid_setup_token', '初期設定トークンが一致しません');
     }
+    const username = str(body.username, 'username', { max: 64 });
+    const password = str(body.password, 'password', { min: 10, max: 200 });
     const salt = newSalt();
     const iters = iterations(env);
     const hash = await pbkdf2Hex(password, salt, iters);

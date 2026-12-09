@@ -197,7 +197,8 @@ async function renderAuth() {
 }
 
 function renderSetup(status) {
-  const token = h('input', { type: 'password', id: 't', autocomplete: 'off' });
+  // 一度限りのトークン。貼り付けた内容を確認でき、パスワードの自動入力が入らないよう通常のテキスト欄にする
+  const token = h('input', { type: 'text', id: 't', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
   const user = h('input', { type: 'text', id: 'u', autocomplete: 'username', value: 'admin' });
   const pass = h('input', { type: 'password', id: 'p', autocomplete: 'new-password' });
   const pass2 = h('input', { type: 'password', id: 'p2', autocomplete: 'new-password' });
