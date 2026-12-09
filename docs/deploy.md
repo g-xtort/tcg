@@ -29,10 +29,10 @@ npx wrangler login
 ## 3. D1 データベースを作成
 
 ```powershell
-npx wrangler d1 create tcg-tournament
+npx wrangler d1 create tcg-tournament-db
 ```
 
-出力された `database_id` を `wrangler.jsonc` の `d1_databases[0].database_id` に書き込みます（`00000000-...` を置き換え）。開発・試験・本番でデータベースを分けたい場合は、名前を変えて作成し、別の設定ファイル（`--config`）で使い分けてください。
+出力された `database_id` を `wrangler.jsonc` の `d1_databases[0].database_id` に書き込みます（既存の値を置き換え）。開発・試験・本番でデータベースを分けたい場合は、名前を変えて作成し、別の設定ファイル（`--config`）で使い分けてください。
 
 ## 4. 秘密情報（Secrets）を設定
 
@@ -66,7 +66,7 @@ npm run deploy
 パスワードのハッシュ化（PBKDF2）の反復回数は `wrangler.jsonc` の `PBKDF2_ITERATIONS`（既定 50000、範囲 10000〜100000）です。反復回数は**管理者の登録時に記録され、以後のログインでもその回数を使う**ため、値を下げても既存の管理者には効きません。
 
 1. `wrangler.jsonc` の `PBKDF2_ITERATIONS` を下げ（例：`"25000"`）、`npm run deploy`。
-2. 既存の管理者を削除：`npx wrangler d1 execute tcg-tournament --remote --command "DELETE FROM sessions WHERE kind='admin'; DELETE FROM admin_accounts;"`
+2. 既存の管理者を削除：`npx wrangler d1 execute DB --remote --command "DELETE FROM sessions WHERE kind='admin'; DELETE FROM admin_accounts;"`
 3. `ADMIN_SETUP_TOKEN` を再設定（削除済みの場合）し、`/admin/` で初期管理者を登録し直します。大会データは消えません。
 
 大会当日より前に、本番環境で管理者ログインが成功することを必ず確認してください。
