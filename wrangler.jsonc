@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tcg-tournament",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // 静的ファイルは Workers を通さず配信し、/api/* のみ Worker を実行する（N09）
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tcg-tournament",
+      // `npx wrangler d1 create tcg-tournament` の出力で置き換える（docs/deploy.md 参照）
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "PBKDF2_ITERATIONS": "50000"
+  },
+  "observability": { "enabled": true }
+}
