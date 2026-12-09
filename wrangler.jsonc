@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tcg-tournament",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // 公開URLは *.workers.dev のみ。版ごとのプレビューURLは不要なので無効化
+  "workers_dev": true,
+  "preview_urls": false,
+  // 静的ファイルは Workers を通さず配信し、/api/* のみ Worker を実行する（N09）
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tcg-tournament-db",
+      // 別の Cloudflare アカウントに導入する場合は `npx wrangler d1 create` の出力で置き換える（docs/deploy.md 参照）
+      "database_id": "e3e659ff-9ebf-4ece-8314-c32dc2376b3a",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "PBKDF2_ITERATIONS": "50000"
+  },
+  "observability": { "enabled": true }
+}

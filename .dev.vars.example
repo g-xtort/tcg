@@ -1,0 +1,4 @@
+# ローカル開発用の秘密情報（.dev.vars にコピーして使用。Gitに登録しない）
+# 本番では `npx wrangler secret put APP_SECRET` 等で設定する。
+APP_SECRET=change-me-to-a-long-random-string
+ADMIN_SETUP_TOKEN=change-me-setup-token

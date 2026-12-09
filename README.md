@@ -1,1 +1,97 @@
-# tcg
+# TCG大会運営Webアプリ（モンコレTCG スイスドロー）
+
+モンスター・コレクションTCG のスイスドロー大会を運営するためのWebアプリです。参加者は各自のスマートフォンで卓番号・対戦相手を確認し、結果を報告します。運営者はブラウザで組み合わせ生成・結果確定・順位確定を行います。
+
+- 配信：Cloudflare Workers Static Assets（静的ファイルはWorkerを通さず配信）
+- API：Cloudflare Workers（`/api/v1/*`、TypeScript）
+- DB：Cloudflare D1（正本）
+- マッチング・得点・MWP・オポーネント・順位計算：**管理者のブラウザ内**で実行（純粋なJSモジュール）
+- 目標：Cloudflare Free の範囲で月額0円。大会主催者自身の Cloudflare アカウントへ導入（セルフホスティング）
+
+要件定義：`TCG_Tournament_Web_Requirements_v0.2.md`（リポジトリ外）
+
+## 画面
+
+| パス | 役割 |
+|---|---|
+| `/` | 入口 |
+| `/admin/` | 運営者画面（ダッシュボード／参加者／組み合わせ・結果／順位／罰則・裁定／設定・保存） |
+| `/player/?event=<id>` | 参加者画面（大会共通URL・QRコードのリンク先。個別参加コードで本人認証） |
+
+## クイックスタート（ローカル）
+
+```powershell
+npm install
+npm install-scripts approve esbuild workerd   # npm 12 以降でインストールスクリプトを許可する場合
+copy .dev.vars.example .dev.vars              # APP_SECRET / ADMIN_SETUP_TOKEN を設定
+npm run db:migrate:local
+npm run dev
+```
+
+ブラウザで `http://localhost:8787/admin/` を開き、`.dev.vars` の `ADMIN_SETUP_TOKEN` を使って初期管理者を登録します。
+
+本番導入は [docs/deploy.md](docs/deploy.md)、大会当日の運用は [docs/operations.md](docs/operations.md) を参照してください。
+
+## テスト
+
+```powershell
+npm test            # 計算エンジンの単体テスト（得点表・MWP・オポーネント・同率処理・Blossom法・ペアリング・64名6回戦）
+npm run test:e2e    # wrangler dev + ローカルD1 を起動し、REST API を実際に呼ぶ結合テスト
+npm run typecheck
+```
+
+## 構成
+
+```text
+public/                 静的資産（そのまま配信）
+  index.html            入口
+  admin/                運営者画面
+    engine/             マッチング・集計エンジン（blossom.js / pairing.js / standings.js / fraction.js / rng.js）
+    views/              各画面
+  player/               参加者画面
+  shared/               rules.js（公式得点表・回戦数。Workerと共用）, api.js, ui.js, style.css
+  vendor/qrcode.mjs     QRコード生成（qrcode-generator, MIT）
+src/                    Workers（REST API）
+  worker.ts, router.ts
+  routes/               common / admin / rounds / player / backup
+  lib/                  auth（セッション・CSRF・試行制限）, db（ガード付きバッチ・監査・冪等性）, crypto, http
+  database/snapshot.ts  一貫スナップショット読取
+migrations/             D1 スキーマ
+tests/unit, tests/e2e   テスト
+docs/                   導入・運用手順
+```
+
+## 設計上の要点
+
+- **原子性**：D1 の `batch()`（トランザクション）の先頭にガード文（`_guard` 表の CHECK 制約）を置き、revision・状態・版番号が想定どおりでなければバッチ全体を失敗させます。条件付き UPDATE が0行でも成功してしまう問題を避けるためです。
+- **楽観的排他**：大会 `revision` は登録・棄権・結果・罰則・回戦状態の変更で増えます。下書きは計算元 revision を持ち、公開時に一致しなければ 409 で拒否されます。
+- **冪等性**：結果報告・承認・公開・締切・運営確定・最終確定は冪等性キーで再送を二重処理しません。
+- **DB制約**：得点は公式得点表と一致しなければ CHECK 制約で拒否。`UNIQUE(round_id, player_id)` で1回戦内の選手重複、`UNIQUE(round_id, table_number)` で卓重複を防止。
+- **厳密計算**：MWP・オポーネントは BigInt の有理数で比較し、表示用の丸め値で順位を比較しません。
+- **マッチング**：第2回戦以降は Edmonds の Blossom 法による最大重み完全マッチングで、再戦組数 → 不戦勝の重複 → 得点差（二乗和）→ シード付き乱数 の辞書式優先順位を全体最適化します（64名で数十ms）。
+
+## アプリ上の前提（要件定義 第18章の提案を採用）
+
+依頼者確認待ちの事項は、要件定義書の「現時点の提案」を採用しています。
+
+| ID | 採用した仕様 |
+|---|---|
+| Q01 | 片方が報告し相手が承認で確定。相手が異なる内容を報告すると「不一致」となり運営裁定。反則・不戦勝は参加者から申告不可（運営のみ） |
+| Q02 | 再戦組数最小化を最優先、次に得点差（二乗和）最小 |
+| Q03 | 不戦勝は未経験者・低得点者を優先。卓番号は上位得点帯から若い番号 |
+| Q04 | 上限64名。2名は1回戦。65名以上は未対応 |
+| Q05 | 実戦0の選手は MWP・オポーネント未算出として表示し、順位への扱いは運営裁定（並び順では未算出を同得点内の末尾に置く）。棄権・失格は順位表に状態を明示 |
+| Q06 | 公開済み対戦は自動変更しない（訂正時は影響確認を必須化）。途中参加は確認ダイアログ付きで登録可、次の組み合わせから対象 |
+| Q07 | 運営発行の個別コード（10文字）＋大会共通URL/QR |
+| Q08 | 大会内の公開順位のみ（参加者認証が必要）。保存期間は主催者が決定 |
+| Q09 | タイマー・複数大会並行・PWA は未実装（過去大会の閲覧と、終了後の新規大会作成は可能） |
+| Q10 | PBKDF2-SHA256（既定5万回、`PBKDF2_ITERATIONS` で1万〜10万回に調整）。開発機の実測で10万回≈10.8ms・5万回≈5.6ms のため、Free の CPU 10ms 制限を考慮して5万回を既定とした。総当たり対策としてログイン試行制限（15分10回）と10文字以上のパスワードを併用。本番での実測は未実施 |
+| Q11 | 通信障害・無料枠超過時は紙で記録し、復旧後に運営が代行入力（[docs/operations.md](docs/operations.md)）。未保存の可能性は画面に明示 |
+| Q12 | 配布形態・ライセンス・名称は未決定のため、LICENSE ファイルは置いていません |
+
+その他の解釈：
+
+- 同率解消の「不戦勝数」には奇数人数による不戦勝（bye）と裁定による不戦勝の両方を含めます。
+- 罰則の比較は（最も重い罰則, 警告数, 注意数）の辞書式で軽い方を上位とします。
+- 同じ相手と複数回対戦した場合、オポーネントは対戦ごとに相手MWPを平均します。
+- 欠席等の不戦勝（実在の相手あり）も「対戦済み」として再戦回避の対象にします。

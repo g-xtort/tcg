@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TCG大会運営</title>
+  <link rel="stylesheet" href="/shared/style.css">
+</head>
+<body>
+  <main class="narrow">
+    <div class="card stack">
+      <h1 id="name">TCG大会運営</h1>
+      <p class="muted" id="state">大会情報を確認しています…</p>
+      <a class="btn primary" style="width:100%" href="/player/" id="join">参加者の方（対戦・結果入力）</a>
+      <a class="btn" style="width:100%" href="/admin/">運営者の方</a>
+    </div>
+    <p class="muted" style="text-align:center"><small>モンスター・コレクションTCG スイスドロー大会運営</small></p>
+  </main>
+  <script type="module">
+    try {
+      const res = await fetch('/api/v1/common/events/current', { cache: 'no-store' });
+      const { event } = await res.json();
+      const st = document.getElementById('state');
+      if (event) {
+        document.getElementById('name').textContent = event.name;
+        st.textContent = { preparing: '準備中', running: '進行中', finished: '終了しました' }[event.state] ?? '';
+        document.getElementById('join').href = `/player/?event=${encodeURIComponent(event.id)}`;
+      } else {
+        st.textContent = '現在、開催中の大会はありません。';
+      }
+    } catch {
+      document.getElementById('state').textContent = '大会情報を取得できませんでした。';
+    }
+  </script>
+</body>
+</html>
