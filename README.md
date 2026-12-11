@@ -91,7 +91,7 @@ docs/                   導入・運用手順
 | Q09 | タイマー・複数大会並行・PWA は未実装（過去大会の閲覧と、終了後の新規大会作成は可能） |
 | Q10 | PBKDF2-SHA256（既定5万回、`PBKDF2_ITERATIONS` で1万〜10万回に調整）。開発機の実測で10万回≈10.8ms・5万回≈5.6ms のため、Free の CPU 10ms 制限を考慮して5万回を既定とした。総当たり対策としてログイン試行制限（15分10回）と10文字以上のパスワードを併用。本番での実測は未実施 |
 | Q11 | 通信障害・無料枠超過時は紙で記録し、復旧後に運営が代行入力（[docs/operations.md](docs/operations.md)）。未保存の可能性は画面に明示 |
-| Q12 | 配布形態・ライセンス・名称は未決定のため、LICENSE ファイルは置いていません |
+| Q12 | GitHub で配布。ライセンスは LGPL-3.0-or-later（下記「ライセンス」）。名称は未決定 |
 
 その他の解釈：
 
@@ -99,3 +99,18 @@ docs/                   導入・運用手順
 - 罰則の比較は（最も重い罰則, 警告数, 注意数）の辞書式で軽い方を上位とします。
 - 同じ相手と複数回対戦した場合、オポーネントは対戦ごとに相手MWPを平均します。
 - 欠席等の不戦勝（実在の相手あり）も「対戦済み」として再戦回避の対象にします。
+
+## ライセンス
+
+Copyright (C) 2026 g-xtort
+
+このプログラムはフリーソフトウェアです。Free Software Foundation が公表した GNU 劣等一般公衆利用許諾書（GNU Lesser General Public License）のバージョン 3、または（任意で）それ以降のバージョンが定める条件の下で、再頒布や改変ができます（SPDX: `LGPL-3.0-or-later`）。
+
+このプログラムは有用であることを願って頒布されますが、**全くの無保証**です。商業可能性の保証や特定目的への適合性は、言外に示されたものも含め全く存在しません。詳しくはライセンス本文を参照してください。
+
+- [COPYING.LESSER](COPYING.LESSER)：GNU Lesser General Public License v3.0（本文）
+- [COPYING](COPYING)：GNU General Public License v3.0（LGPL v3 が参照する本文）
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：同梱・参考にした第三者ソフトウェアのライセンス表記（qrcode-generator：MIT など）
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
+
