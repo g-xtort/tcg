@@ -137,3 +137,7 @@ export function nextRoundNumber(snap) {
 export function joinUrl(eventId) {
   return `${location.origin}/player/?event=${encodeURIComponent(eventId)}`;
 }
+
+export function applicationUrl(eventId) {
+  return `${location.origin}/apply/?event=${encodeURIComponent(eventId)}`;
+}

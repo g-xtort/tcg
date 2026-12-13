@@ -144,7 +144,7 @@ npx wrangler d1 create tcg-tournament-db
 npm run db:migrate:remote
 ```
 
-`About to apply ... migration(s)` / `continue?` と聞かれたら `y` を入力して Enter。表示されたマイグレーションがすべて ✅ になれば成功です。v0.2を初めて設置する場合は、`0001_init.sql` と `0002_events_timer.sql` を適用します。すでに適用済みのものは再適用されません。
+`About to apply ... migration(s)` / `continue?` と聞かれたら `y` を入力して Enter。表示されたマイグレーションがすべて ✅ になれば成功です。v0.3を初めて設置する場合は、`0001_init.sql`、`0002_events_timer.sql`、`0003_applications.sql` を適用します。すでに適用済みのものは再適用されません。
 
 ## 9. アプリを公開する
 
@@ -333,6 +333,8 @@ npx wrangler d1 migrations list DB --remote
 
 v0.1からv0.2への更新では `0002_events_timer.sql` が表示されます。固定回戦数、タイマー、共通名簿、総合ランキング用の列・テーブルを追加し、既存の大会・結果を引き継ぎます。
 
+v0.2からv0.3への更新では `0003_applications.sql` が表示されます。参加申込の受付設定と申込履歴の表を追加し、既存大会は受付停止の状態で引き継ぎます。v0.1から直接更新する場合は0002と0003の両方を適用します。
+
 2. マイグレーションを適用します。
 
 ```bat
@@ -367,6 +369,8 @@ npx wrangler deployments status
 ```
 
 v0.2への更新では、[機能・変更点](features-v0.2.md) と [2026年12月13日のCloudflare試験記録](cloudflare-test-2026-12-13.md) も参照できます。別の環境では、その環境で動作確認を行ってください。
+
+v0.3では [大会参加申込](applications.md) も確認します。テスト大会で受付を開始し、別のブラウザから名前を申し込んで、承認前は参加者が増えず、承認後に参加コードの受取と対戦画面へのログインができることを確認してください。
 
 ### 更新に問題があった場合
 

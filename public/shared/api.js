@@ -12,10 +12,10 @@ export class ApiError extends Error {
 
 const TIMEOUT_MS = 15000;
 
-export async function api(method, path, body) {
+export async function api(method, path, body, extraHeaders = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  const headers = { 'X-TCG-Client': '1' };
+  const headers = { ...extraHeaders, 'X-TCG-Client': '1' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res;
   try {

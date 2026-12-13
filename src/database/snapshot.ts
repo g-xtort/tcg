@@ -11,6 +11,8 @@ export interface Snapshot {
   penalties: any[];
   decisions: any[];
   rankings: any[];
+  registration: { open: boolean; version: number };
+  applications: any[];
   serverTime: string;
 }
 
@@ -63,7 +65,7 @@ export function mapResult(r: any) {
 }
 
 export async function loadSnapshot(db: D1Database, eventId: string, { includeDrafts = true } = {}): Promise<Snapshot | null> {
-  const [ev, players, rounds, matches, reports, penalties, decisions, rankings] = await db.batch([
+  const [ev, players, rounds, matches, reports, penalties, decisions, rankings, registration, applications] = await db.batch([
     db.prepare('SELECT * FROM events WHERE id = ?').bind(eventId),
     db.prepare(
       `SELECT p.*, EXISTS(SELECT 1 FROM participant_credentials c WHERE c.player_id = p.id AND c.revoked_at IS NULL) AS has_code
@@ -82,6 +84,8 @@ export async function loadSnapshot(db: D1Database, eventId: string, { includeDra
     db.prepare('SELECT * FROM penalties WHERE event_id = ? ORDER BY created_at').bind(eventId),
     db.prepare('SELECT * FROM ranking_decisions WHERE event_id = ? AND voided_at IS NULL ORDER BY created_at').bind(eventId),
     db.prepare('SELECT * FROM ranking_snapshots WHERE event_id = ? ORDER BY published_at DESC LIMIT 20').bind(eventId),
+    db.prepare('SELECT is_open, version FROM event_registrations WHERE event_id = ?').bind(eventId),
+    db.prepare('SELECT id, name, state, player_id AS playerId, created_at AS createdAt, decided_at AS decidedAt, note FROM applications WHERE event_id = ? ORDER BY created_at, id').bind(eventId),
   ]);
   const e = (ev.results as EventRow[])[0];
   if (!e) return null;
@@ -104,9 +108,12 @@ export async function loadSnapshot(db: D1Database, eventId: string, { includeDra
 
   const roundRows = rounds.results as RoundRow[];
   const draftRoundIds = new Set(roundRows.filter((r) => r.state === 'draft').map((r) => r.id));
+  const reg = registration.results[0] as { is_open: number; version: number } | undefined;
 
   return {
     revision: e.revision,
+    registration: { open: !!reg?.is_open && e.state !== 'finished', version: reg?.version ?? 0 },
+    applications: applications.results,
     event: mapEvent(e),
     players: (players.results as any[]).map((p) => ({
       id: p.id,

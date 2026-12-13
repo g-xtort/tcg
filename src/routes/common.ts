@@ -4,7 +4,7 @@ import { clearCookie, revokeSession } from '../lib/auth';
 import { json, notFound, readJson } from '../lib/http';
 import { Ctx, Router } from '../router';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 export const API_VERSION = 'v1';
 
 export function registerCommon(r: Router) {

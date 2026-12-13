@@ -14,6 +14,8 @@ const FORMAT = 'tcg-tournament-backup';
 const TABLES = {
   players: ['id', 'event_id', 'number', 'name', 'status', 'status_changed_at', 'status_round', 'created_at', 'competitor_id'],
   event_timers: ['event_id', 'version', 'duration_seconds', 'extension_seconds', 'elapsed_ms', 'started_at', 'updated_at'],
+  event_registrations: ['event_id', 'is_open', 'version'],
+  applications: ['id', 'event_id', 'name', 'state', 'player_id', 'created_at', 'decided_at', 'decided_by', 'note'],
   rounds: ['id', 'event_id', 'number', 'state', 'seed', 'source_revision', 'version', 'rematch_approved', 'rematch_count', 'created_at', 'published_at', 'closed_at'],
   matches: ['id', 'event_id', 'round_id', 'round_number', 'table_number', 'player_a', 'player_b', 'state', 'pending_report_id', 'version', 'updated_at'],
   match_seats: ['match_id', 'round_id', 'player_id', 'seat'],
@@ -31,6 +33,8 @@ type TableName = keyof typeof TABLES;
 const ID_COLUMNS: Record<TableName, string[]> = {
   players: ['id'],
   event_timers: [],
+  event_registrations: [],
+  applications: ['id', 'player_id'],
   rounds: ['id'],
   matches: ['id', 'round_id', 'player_a', 'player_b', 'pending_report_id'],
   match_seats: ['match_id', 'round_id', 'player_id'],
@@ -55,6 +59,8 @@ export function registerBackup(r: Router) {
     const sql: Record<TableName, string> = {
       players: 'SELECT * FROM players WHERE event_id = ? ORDER BY number',
       event_timers: 'SELECT * FROM event_timers WHERE event_id = ?',
+      event_registrations: 'SELECT * FROM event_registrations WHERE event_id = ?',
+      applications: 'SELECT * FROM applications WHERE event_id = ? ORDER BY created_at',
       rounds: 'SELECT * FROM rounds WHERE event_id = ? ORDER BY number',
       matches: 'SELECT * FROM matches WHERE event_id = ? ORDER BY round_number, table_number',
       match_seats: 'SELECT s.* FROM match_seats s JOIN matches m ON m.id = s.match_id WHERE m.event_id = ?',
@@ -105,9 +111,10 @@ export function registerBackup(r: Router) {
     const b = body.backup;
     if (!b || b.format !== FORMAT) throw badRequest('invalid_backup', 'バックアップ形式が不正です');
     if (b.ruleVersion !== RULE_VERSION) throw badRequest('unsupported_rules', '未対応のルール版です');
-    if (![1, SCHEMA_VERSION].includes(b.schemaVersion)) throw badRequest('unsupported_schema', `未対応のスキーマ版です（${b.schemaVersion}）`);
+    if (![1, 2, SCHEMA_VERSION].includes(b.schemaVersion)) throw badRequest('unsupported_schema', `未対応のスキーマ版です（${b.schemaVersion}）`);
     if (!b.event || typeof b.event !== 'object' || !b.tables || typeof b.tables !== 'object') throw badRequest('invalid_backup', 'バックアップの内容が不足しています');
     if (b.schemaVersion === 1 && !b.tables.event_timers) b.tables.event_timers = [];
+    if (b.schemaVersion < 3) { b.tables.applications ??= []; b.tables.event_registrations ??= []; }
     for (const n of Object.keys(TABLES)) {
       if (!Array.isArray(b.tables[n])) throw badRequest('invalid_backup', `${n} がありません`);
       if (b.tables[n].length > 20000) throw badRequest('invalid_backup', `${n} の件数が多すぎます`);
@@ -135,7 +142,7 @@ export function registerBackup(r: Router) {
       `INSERT INTO events (id, ${EVENT_COLUMNS.join(', ')}) VALUES (?, ${EVENT_COLUMNS.map(() => '?').join(', ')})`,
     ).bind(newEventId, ...EVENT_COLUMNS.map((c) => (c === 'state' ? evState : c === 'locked_rounds' ? ev[c] ?? 0 : ev[c] ?? null))));
 
-    const order: TableName[] = ['players', 'event_timers', 'rounds', 'matches', 'match_seats', 'result_reports', 'match_results', 'penalties', 'ranking_decisions', 'ranking_snapshots', 'ranking_entries', 'audit_logs'];
+    const order: TableName[] = ['players', 'event_timers', 'event_registrations', 'applications', 'rounds', 'matches', 'match_seats', 'result_reports', 'match_results', 'penalties', 'ranking_decisions', 'ranking_snapshots', 'ranking_entries', 'audit_logs'];
     for (const n of order) {
       const cols = TABLES[n] as readonly string[];
       const rows = (b.tables[n] as any[]).map((row) => {
@@ -144,6 +151,7 @@ export function registerBackup(r: Router) {
           let v = row?.[c] ?? null;
           if (c === 'event_id') v = newEventId;
           else if (n === 'event_timers' && c === 'started_at') v = null;
+          else if (n === 'event_registrations' && c === 'is_open') v = 0;
           else if (ID_COLUMNS[n].includes(c)) v = remap(v);
           else if (n === 'ranking_decisions' && (c === 'player_ids' || c === 'final_order')) {
             const arr = JSON.parse(String(v ?? '[]'));
