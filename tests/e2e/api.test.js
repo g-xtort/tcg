@@ -709,6 +709,76 @@ describe('追加機能とレビュー回帰試験', () => {
     expect(Object.keys(dec.rolls[0])).not.toContain(ids[0]);
   });
 
+  it('名簿未連携の大会と参加者を案内し、終了後の関連付けを直すと集計できる', async () => {
+    const e = await create();
+    await e.publish(await e.draft());
+    let s = await e.snap();
+    const m = s.matches[0];
+    await ok(c.put(e.path + '/matches/' + m.id + '/result', { reason: 'castle', outcome: 'A', matchVersion: m.version }));
+    await ok(c.post(e.path + '/rounds/1/close', e.ranks(await e.snap())));
+    await ok(c.post(e.path + '/finish', e.ranks(await e.snap())));
+    const body = { name: '未連携から修復', points: [10, 7], eventIds: [e.id] };
+    const before = await ok(c.get('/api/v1/admin/series'));
+    const blocked = await c.post('/api/v1/admin/series', body);
+    expect(blocked.status).toBe(409);
+    expect(blocked.data.error.code).toBe('series_unlinked_players');
+    expect(blocked.data.error.message).toContain('共通名簿へ未連携');
+    expect(blocked.data.error.events[0].unlinkedPlayers).toHaveLength(2);
+    expect(blocked.data.error.events[0].unlinkedPlayers[0]).toMatchObject({ id: e.players[0].id, name: 'P0', number: 1 });
+    expect((await ok(c.get('/api/v1/admin/series'))).series).toHaveLength(before.series.length);
+    let eligibility = (await ok(c.get('/api/v1/admin/series/events'))).events.find(x => x.id === e.id);
+    expect(eligibility).toMatchObject({ state: 'finished', hasFinalRanking: true });
+    expect(eligibility.unlinkedPlayers).toHaveLength(2);
+    const { competitor } = await ok(c.post('/api/v1/admin/competitors', { name: '以前からの選手' }));
+    await ok(c.put(e.path + '/players/' + e.players[0].id + '/competitor', { competitorId: competitor.id }));
+    const linked = await ok(c.put(e.path + '/players/' + e.players[1].id + '/competitor', { createCompetitor: true }));
+    s = await e.snap();
+    expect(s.players.find(p => p.id === e.players[0].id).competitorId).toBe(competitor.id);
+    expect(s.players.find(p => p.id === e.players[1].id)).toMatchObject({ name: 'P1', competitorId: linked.competitorId });
+    expect((await ok(c.get('/api/v1/admin/competitors'))).competitors.find(p => p.id === linked.competitorId).name).toBe('P1');
+    eligibility = (await ok(c.get('/api/v1/admin/series/events'))).events.find(x => x.id === e.id);
+    expect(eligibility.unlinkedPlayers).toHaveLength(0);
+    const series = await ok(c.post('/api/v1/admin/series', body));
+    const data = await ok(c.get('/api/v1/admin/series/' + series.id));
+    const { aggregateSeries } = await import('../../public/admin/engine/series.js');
+    expect(aggregateSeries(data.rows, [10, 7]).map(p => p.points).sort((a, b) => a - b)).toEqual([7, 10]);
+    expect((await new Client(base).get('/api/v1/admin/series/events')).status).toBe(401);
+  });
+
+  it('名簿の新規登録と関連付けは一括で行い、不正入力や重複選手を拒否する', async () => {
+    const e = await create();
+    const before = (await ok(c.get('/api/v1/admin/competitors'))).competitors.length;
+    const path = e.path + '/players/' + e.players[0].id + '/competitor';
+    for (const body of [{}, { createCompetitor: 'true' }, { createCompetitor: true, competitorId: 'wrong' }]) expect((await c.put(path, body)).status).toBe(400);
+    expect((await c.put(e.path + '/players/missing/competitor', { createCompetitor: true })).status).toBe(404);
+    expect((await ok(c.get('/api/v1/admin/competitors'))).competitors).toHaveLength(before);
+    const linked = await ok(c.put(path, { createCompetitor: true }));
+    const resend = await c.put(path, { createCompetitor: true });
+    expect(resend.status).toBe(409); expect(resend.data.error.code).toBe('competitor_already_linked');
+    const duplicate = await c.put(e.path + '/players/' + e.players[1].id + '/competitor', { competitorId: linked.competitorId });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.data.error.code).toBe('competitor_already_registered');
+    expect((await ok(c.get('/api/v1/admin/competitors'))).competitors).toHaveLength(before + 1);
+    expect((await e.snap()).players[1].competitorId).toBeNull();
+  });
+
+  it('集計対象の不存在・未終了・最終順位欠落を競合メッセージにせず案内する', async () => {
+    const e = await create(1);
+    await ok(c.put(e.path + '/players/' + e.players[0].id + '/competitor', { createCompetitor: true }));
+    const body = { name: '条件試験', points: [10], eventIds: [e.id] };
+    expect((await c.post('/api/v1/admin/series', body)).data.error.code).toBe('series_events_not_finished');
+    expect((await c.post('/api/v1/admin/series', { ...body, eventIds: ['missing'] })).data.error.code).toBe('series_events_missing');
+    await ok(c.post(e.path + '/finish', e.ranks(await e.snap())));
+    const backup = await ok(c.get(e.path + '/export'));
+    backup.tables.ranking_entries = [];
+    backup.tables.ranking_snapshots = [];
+    const restored = await ok(c.post('/api/v1/admin/events/import', { backup, confirm: true }));
+    const eligibility = (await ok(c.get('/api/v1/admin/series/events'))).events.find(x => x.id === restored.eventId);
+    expect(eligibility).toMatchObject({ state: 'finished', hasFinalRanking: false, unlinkedPlayers: [] });
+    const result = await c.post('/api/v1/admin/series', { ...body, eventIds: [restored.eventId] });
+    expect(result.status).toBe(409); expect(result.data.error.code).toBe('series_final_ranking_missing');
+  });
+
   it('共通名簿から2大会に登録し、終了大会の順位ポイントを同名の別人ごとに集計する', async () => {
     const roster = [];
     for (let i = 0; i < 2; i++) roster.push((await ok(c.post('/api/v1/admin/competitors', { name: '同名選手' }))).competitor);
