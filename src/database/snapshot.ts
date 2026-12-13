@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 管理者の計算用に、大会データを一貫したスナップショットとして読み出す。
 // 全ての SELECT を 1 回の batch()（= 1トランザクション）で実行し、別々の読取結果を混在させない。
 import { EventRow, MatchRow, RoundRow } from '../lib/db';

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 最小限のルータ。パス中の :name をパラメータとして取り出す。
 import { Env } from './lib/db';
 

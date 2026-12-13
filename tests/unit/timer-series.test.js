@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { describe, it, expect } from 'vitest';
 import { timerState, formatRemaining } from '../../public/shared/timer.js';
 import { aggregateSeries } from '../../public/admin/engine/series.js';

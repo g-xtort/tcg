@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 組み合わせ・結果：生成（下書き保存）、手動修正、公開、取消、対戦一覧、結果確定・訂正、締切。
 import { del, newKey, post, put } from '../../shared/api.js';
 import { REASONS, computeScores, outcomeLabel, reasonLabel } from '../../shared/rules.js';

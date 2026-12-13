@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // テスト用 API クライアント（Cookie を保持し、同一オリジンの Origin ヘッダと X-TCG-Client を送る）
 export class Client {
   constructor(base, { origin = base, csrf = true } = {}) {

@@ -1,4 +1,7 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { describe, it, expect, inject, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { Client, key } from './client.js';
 import { generatePairings } from '../../public/admin/engine/pairing.js';
 import { computeStandings, toSnapshotEntries } from '../../public/admin/engine/standings.js';
@@ -54,6 +57,27 @@ async function currentMatch(pid) {
 }
 
 describe('共通・初期設定・認証', () => {
+  it('各画面にライセンスへのリンクがあり、原本と一致する文書を未認証で読める', async () => {
+    for (const path of ['/', '/admin/', '/player/', '/apply/', '/legal/']) {
+      const res = await fetch(base + path);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('aria-label="ライセンス情報"');
+      expect(html).toContain('href="https://github.com/g-xtort/tcg"');
+      expect(html).toContain('href="/legal/"');
+      expect(html).toContain('href="/legal/THIRD_PARTY_NOTICES.txt"');
+    }
+    for (const [source, target] of [['COPYING', 'COPYING.txt'], ['COPYING.LESSER', 'COPYING.LESSER.txt'], ['THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.txt']]) {
+      const res = await fetch(base + '/legal/' + target);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toMatch(/text\/plain/);
+      expect(await res.text()).toBe(readFileSync(new URL('../../' + source, import.meta.url), 'utf8'));
+    }
+    const vendor = await fetch(base + '/vendor/networkx-matching.js');
+    expect(vendor.status).toBe(200);
+    expect(await vendor.text()).toContain('SPDX-License-Identifier: BSD-3-Clause');
+  });
+
   it('server-info', async () => {
     const r = await new Client(base).get('/api/v1/common/server-info');
     expect(r.status).toBe(200);

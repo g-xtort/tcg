@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 管理者画面の共有状態と小道具。
 import { get } from '../shared/api.js';
 import { badge } from '../shared/ui.js';

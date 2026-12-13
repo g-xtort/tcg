@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 公式大会運営ルール（ver2.50 / 2025-09-11）に基づく得点表・回戦数。
 // ブラウザ（管理者・参加者画面）とWorkers（1試合分の検証）の双方から読み込む純粋モジュール。
 

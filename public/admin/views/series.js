@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { get, post, put } from '../../shared/api.js';
 import { h, mount, toast, downloadFile, toCsv } from '../../shared/ui.js';
 import { store } from '../common.js';

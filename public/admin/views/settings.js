@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 大会設定・バックアップ／復元・大会の作成と切替・監査ログ・ログアウト。
 import { get, patch, post } from '../../shared/api.js';
 import { RULE_VERSION, standardRounds } from '../../shared/rules.js';

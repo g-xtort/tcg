@@ -111,6 +111,10 @@ docs/                   導入・運用手順
 
 Copyright (C) 2026 g-xtort
 
+各画面のフッターからソースコード、ライセンス、第三者表記を確認できます。ライセンス本文は `/legal/` 以下でも配信します。自作コードは `LGPL-3.0-or-later`、同梱するQR生成コードはMIT、NetworkXの最大重みマッチング移植はBSD-3-Clauseで、第三者の著作権表示・ライセンスを保持しています。
+
+ライセンス文書の原本はルートの `COPYING`、`COPYING.LESSER`、`THIRD_PARTY_NOTICES.md` です。`npm run sync:legal` で配信用コピーを同期します。`npm install`、`npm run dev`、`npm run deploy` でも自動で同期します。NetworkX移植の参照コミットと変更点は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
+
 このプログラムはフリーソフトウェアです。Free Software Foundation が公表した GNU 劣等一般公衆利用許諾書（GNU Lesser General Public License）のバージョン 3、または（任意で）それ以降のバージョンが定める条件の下で、再頒布や改変ができます（SPDX: `LGPL-3.0-or-later`）。
 
 このプログラムは有用であることを願って頒布されますが、**全くの無保証**です。商業可能性の保証や特定目的への適合性は、言外に示されたものも含め全く存在しません。詳しくはライセンス本文を参照してください。

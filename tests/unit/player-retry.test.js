@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { afterEach, expect, it, vi } from 'vitest';
 import { stubDom } from './fake-dom.js';
 

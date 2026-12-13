@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 同率順位には同じ順位ポイント。総合も同点なら同率とし、氏名は表示順にのみ使用。
 export function aggregateSeries(rows, points) {
   const totals = new Map();

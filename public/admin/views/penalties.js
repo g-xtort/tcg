@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 罰則・裁定記録：注意・警告・失格・退場を時刻・理由・裁定者付きで記録。累積ルールを表示し、最終裁定は運営が行う。
 import { post } from '../../shared/api.js';
 import { PENALTY_TYPES } from '../../shared/rules.js';

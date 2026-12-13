@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // Node上で画面モジュールを動かすための最小限のDOM。
 import { vi } from 'vitest';
 

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 得点・MWP・オポーネント・順位の全件計算（6.3）。管理者ブラウザで実行する純粋関数。
 import { Fraction, cmpNullable } from './fraction.js';
 import { BYE_REASON, PENALTY_TYPES, REASONS } from '../../shared/rules.js';

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 順位：全件再計算した暫定順位、同率処理（ダイス記録）、最終順位確定、CSV・印刷。
 import { newKey, post } from '../../shared/api.js';
 import { badge, confirmDialog, downloadFile, fmtDateTime, h, mount, toCsv, toast } from '../../shared/ui.js';

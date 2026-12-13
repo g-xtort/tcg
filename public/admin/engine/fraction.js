@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // BigInt による厳密な有理数。MWP・オポーネントを丸め誤差なしで比較するために使う（6.3）。
 
 function gcd(a, b) {

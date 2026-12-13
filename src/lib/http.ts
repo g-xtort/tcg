@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // HTTP 応答・エラーの共通処理。内部SQLや秘密情報はクライアントへ返さない。
 
 export class HttpError extends Error {

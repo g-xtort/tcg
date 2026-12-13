@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 乱数・ハッシュ・パスワード検証（WebCrypto）。
 
 const enc = new TextEncoder();
