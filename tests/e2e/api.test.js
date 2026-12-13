@@ -251,7 +251,7 @@ describe('第1回戦：下書き・公開・結果報告', () => {
     expect(r.status).toBe(400);
   });
 
-  it('古い画面からの報告は拒否（T18）', async () => {
+  it('古い画面の不一致報告は拒否し、同じ版からの一致報告は承認扱いにする（T18）', async () => {
     const snap = await snapshot();
     const m = snap.matches.find((x) => x.roundNumber === 1 && x.table === 3);
     let r = await player(m.a).post(`/api/v1/player/events/${S.eventId}/matches/${m.id}/reports`, { reason: 'castle', outcome: 'A', matchVersion: m.version });
@@ -259,8 +259,8 @@ describe('第1回戦：下書き・公開・結果報告', () => {
     r = await player(m.b).post(`/api/v1/player/events/${S.eventId}/matches/${m.id}/reports`, { reason: 'castle', outcome: 'B', matchVersion: m.version });
     expect(r.status).toBe(409);
     expect(r.data.error.code).toBe('stale_match');
-    // 同じ内容で報告すると承認扱いで確定
-    r = await player(m.b).post(`/api/v1/player/events/${S.eventId}/matches/${m.id}/reports`, { reason: 'castle', outcome: 'A', matchVersion: m.version + 1 });
+    // 両者とも未報告の同じ版の画面を見ていても、同じ内容ならそのまま確定
+    r = await player(m.b).post(`/api/v1/player/events/${S.eventId}/matches/${m.id}/reports`, { reason: 'castle', outcome: 'A', matchVersion: m.version });
     expect(r.status).toBe(200);
     expect(r.data.state).toBe('confirmed');
   });
@@ -505,6 +505,94 @@ describe('追加機能とレビュー回帰試験', () => {
     expect((await e.snap()).event.lockedRounds).toBe(4);
     await ok(c.patch(e.path + '/players/' + e.players[0].id, { status: 'withdrawn', reason: 'test' }));
     expect((await e.snap()).event.lockedRounds).toBe(4);
+  });
+
+  const participantClients = async e => {
+    const clients = new Map();
+    for (let i = 0; i < e.players.length; i += 8) {
+      await Promise.all(e.players.slice(i, i + 8).map(async p => {
+        const client = new Client(base);
+        await ok(client.post('/api/v1/player/join', { eventId: e.id, code: p.code }));
+        clients.set(p.id, client);
+      }));
+    }
+    return clients;
+  };
+
+  it('32卓の両者が同じ版から同時に一致報告すると、全卓が再送なしで確定する', async () => {
+    const e = await create(64), clients = await participantClients(e);
+    await e.publish(await e.draft());
+    const s = await e.snap(), matches = s.matches;
+    const reports = await Promise.all(matches.flatMap(m => [m.a, m.b].map(pid => {
+      const body = { reason: m.table % 2 ? 'castle' : 'timeout', outcome: m.table % 2 ? 'B' : 'draw', matchVersion: m.version, idempotencyKey: key() };
+      return clients.get(pid).post(`/api/v1/player/events/${e.id}/matches/${m.id}/reports`, body);
+    })));
+    expect(reports.every(r => r.status === 200), JSON.stringify(reports.filter(r => r.status !== 200))).toBe(true);
+    expect(reports.filter(r => r.data.state === 'pending')).toHaveLength(32);
+    expect(reports.filter(r => r.data.state === 'confirmed')).toHaveLength(32);
+    const after = await e.snap();
+    for (const m of after.matches) {
+      expect(m.state).toBe('confirmed');
+      expect(m.result).toMatchObject(m.table % 2 ? { reason: 'castle', outcome: 'B', scoreA: 1, scoreB: 10 } : { reason: 'timeout', outcome: 'draw', scoreA: 3, scoreB: 3 });
+    }
+    // 通信リトライ・二重クリックがあっても、報告や得点を増やさない。
+    const m = matches[0], body = { reason: 'castle', outcome: 'B', matchVersion: m.version, idempotencyKey: key() };
+    const [first, second] = await Promise.all([1, 2].map(() => clients.get(m.a).post(`/api/v1/player/events/${e.id}/matches/${m.id}/reports`, body)));
+    expect(first.status).toBe(200); expect(second.data).toEqual(first.data);
+    const backup = await ok(c.get(e.path + '/export'));
+    expect(backup.tables.match_results).toHaveLength(32);
+    expect(backup.tables.result_reports).toHaveLength(64);
+    for (const match of matches) expect(backup.tables.result_reports.filter(r => r.match_id === match.id)).toHaveLength(2);
+  });
+
+  it('申告訂正を挟んだ古い画面は、訂正後と同じ内容でも自動承認しない', async () => {
+    const e = await create(), clients = await participantClients(e);
+    await e.publish(await e.draft());
+    const m = (await e.snap()).matches[0];
+    const path = `/api/v1/player/events/${e.id}/matches/${m.id}/reports`;
+    const first = await ok(clients.get(m.a).post(path, { reason: 'castle', outcome: 'A', matchVersion: m.version }));
+    const corrected = await ok(clients.get(m.a).post(path, { reason: 'resign', outcome: 'A', matchVersion: first.version }));
+    for (const body of [
+      { reason: 'resign', outcome: 'A', matchVersion: m.version },
+      { reason: 'castle', outcome: 'A', matchVersion: m.version },
+      { reason: 'resign', outcome: 'A', matchVersion: corrected.version + 1 },
+    ]) expect((await clients.get(m.b).post(path, body)).status).toBe(409);
+    expect((await e.snap()).matches[0].state).toBe('pending');
+    expect((await ok(clients.get(m.b).post(path, { reason: 'resign', outcome: 'A', matchVersion: corrected.version }))).state).toBe('confirmed');
+  });
+
+  it('公開取消・再公開を挟んだ旧画面の一致報告も、再公開後の報告に合意させない', async () => {
+    const e = await create(), clients = await participantClients(e);
+    await e.publish(await e.draft());
+    const old = (await e.snap()).matches[0];
+    await ok(c.post(e.path + '/rounds/1/unpublish', { reason: '配置確認' }));
+    const draft = (await e.snap()).rounds[0];
+    await ok(c.post(e.path + '/rounds/1/publish', { draftVersion: draft.version, idempotencyKey: key() }));
+    const current = (await e.snap()).matches[0];
+    const path = `/api/v1/player/events/${e.id}/matches/${current.id}/reports`;
+    await ok(clients.get(current.a).post(path, { reason: 'castle', outcome: 'A', matchVersion: current.version }));
+    expect((await clients.get(current.b).post(path, { reason: 'castle', outcome: 'A', matchVersion: old.version })).status).toBe(409);
+    expect((await e.snap()).matches[0].state).toBe('pending');
+    expect((await ok(clients.get(current.b).post(path, { reason: 'castle', outcome: 'A', matchVersion: current.version }))).state).toBe('confirmed');
+  });
+
+  it('同時入力の勝敗・終了理由が異なる場合は上書きせず、最新内容の確認後だけ異議を受け付ける', async () => {
+    const e = await create(4), clients = await participantClients(e);
+    await e.publish(await e.draft());
+    const matches = (await e.snap()).matches;
+    for (const m of matches) {
+      const path = `/api/v1/player/events/${e.id}/matches/${m.id}/reports`;
+      const a = { reason: 'castle', outcome: 'A', matchVersion: m.version };
+      const b = m.table === 1 ? { ...a, outcome: 'B' } : { ...a, reason: 'resign' };
+      const responses = await Promise.all([clients.get(m.a).post(path, a), clients.get(m.b).post(path, b)]);
+      expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+      const current = (await e.snap()).matches.find(x => x.id === m.id);
+      expect(current.state).toBe('pending'); expect(current.reports).toHaveLength(1); expect(current.result).toBeNull();
+      const loser = responses[0].status === 409 ? m.a : m.b;
+      const input = loser === m.a ? a : b;
+      expect((await ok(clients.get(loser).post(path, { ...input, matchVersion: current.version }))).state).toBe('disputed');
+      expect((await e.snap()).matches.find(x => x.id === m.id).reports).toHaveLength(2);
+    }
   });
 
   it('第1回戦の公開取消後に人数を増やすと、再公開時の人数から回戦数を決め直す', async () => {

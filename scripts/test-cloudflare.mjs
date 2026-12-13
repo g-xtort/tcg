@@ -84,7 +84,7 @@ try {
   d1(dir + '/temporary-admin-' + runId + '.sql');
   await test('HTTPS配信・バージョン・静的画面', async () => {
     const info = await ok(new Client(base).get('/api/v1/common/server-info'));
-    assert.equal(info.appVersion, '0.3.1'); assert.equal(info.schemaVersion, 3);
+    assert.equal(info.appVersion, '0.3.2'); assert.equal(info.schemaVersion, 3);
     for (const path of ['/', '/admin/', '/player/', '/vendor/qrcode.mjs', '/admin/views/timer.js', '/admin/views/series.js']) assert.equal((await fetch(base + path)).status, 200);
     for (const path of ['/', '/admin/', '/player/', '/apply/', '/legal/']) {
       const res = await fetch(base + path);
@@ -204,26 +204,27 @@ try {
       await e.publish(await e.save(n), n);
       let s = await e.snapshot();
       const matches = s.matches.filter(m => m.roundNumber === n);
-      const reports = await Promise.all(matches.flatMap(m => [m.a, m.b].map(pid => clients.get(pid).post('/api/v1/player/events/' + e.id + '/matches/' + m.id + '/reports', { reason: 'castle', outcome: 'A', matchVersion: m.version, idempotencyKey: key() }))));
-      assert.equal(reports.filter(r => r.status === 200).length, 32);
-      assert.equal(reports.filter(r => r.status === 409).length, 32);
+      const submissions = matches.flatMap(m => [m.a, m.b].map(pid => ({ client: clients.get(pid), path: '/api/v1/player/events/' + e.id + '/matches/' + m.id + '/reports', body: { reason: 'castle', outcome: 'A', matchVersion: m.version, idempotencyKey: key() } })));
+      const reports = await Promise.all(submissions.map(x => x.client.post(x.path, x.body)));
+      assert.ok(reports.every(r => r.status === 200), JSON.stringify(reports.filter(r => r.status !== 200).map(r => ({ status: r.status, data: r.data }))));
+      assert.equal(reports.filter(r => r.data.state === 'pending').length, 32);
+      assert.equal(reports.filter(r => r.data.state === 'confirmed').length, 32);
       s = await e.snapshot();
-      const pending = s.matches.filter(m => m.roundNumber === n && m.state === 'pending');
-      await Promise.all(pending.map(async m => {
-        const reporter = m.reports.find(x => x.id === m.pendingReportId).reporter;
-        const c = clients.get(m.a === reporter ? m.b : m.a);
-        const body = { matchVersion: m.version, reportId: m.pendingReportId, idempotencyKey: key() };
-        const response = await ok(c.post('/api/v1/player/events/' + e.id + '/matches/' + m.id + '/confirm', body));
-        if (m.table === 1) assert.deepEqual(await ok(c.post('/api/v1/player/events/' + e.id + '/matches/' + m.id + '/confirm', body)), response);
-      }));
+      const current = s.matches.filter(m => m.roundNumber === n);
+      assert.ok(current.every(m => m.state === 'confirmed'));
+      const first = submissions[0];
+      assert.deepEqual(await ok(first.client.post(first.path, first.body)), reports[0].data);
       await ok(admin.post(e.path + '/rounds/' + n + '/close', e.ranking(await e.snapshot())));
-      rounds.push({ round: n, success: 32, expectedConflict: 32 });
+      rounds.push({ round: n, success: 64, expectedConflict: 0 });
     }
     const s = await e.snapshot();
     assert.equal(s.matches.filter(m => m.state === 'confirmed').length, 192);
     assert.equal(e.ranking(s).ranking.entries.reduce((sum, x) => sum + x.points, 0), 2112);
     await ok(admin.post(e.path + '/finish', e.ranking(s)));
     const backup = await ok(admin.get(e.path + '/export'));
+    assert.equal(backup.tables.match_results.length, 192);
+    assert.equal(backup.tables.result_reports.length, 384);
+    for (const m of s.matches) assert.equal(backup.tables.result_reports.filter(r => r.match_id === m.id).length, 2);
     await ok(admin.post('/api/v1/admin/events/import', { backup, confirm: true }));
     manifest.rounds = rounds;
   });

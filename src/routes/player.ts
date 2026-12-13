@@ -160,7 +160,7 @@ export function registerPlayer(r: Router) {
       if (e instanceof RuleError) throw badRequest(e.code, e.message);
       throw e;
     }
-    return json(await withIdempotency(db, `report:${eventId}:${playerId}`, key, async (store) => {
+    const submit = () => withIdempotency(db, `report:${eventId}:${playerId}`, key, async (store) => {
       const { m } = await loadPlayerMatch(db, eventId, ctx.params.matchId, playerId);
       if (m.state === 'confirmed') {
         const res = await db.prepare('SELECT reason, outcome FROM match_results WHERE match_id = ?').bind(m.id).first<any>();
@@ -177,7 +177,13 @@ export function registerPlayer(r: Router) {
       if (pending && pending.reporter_player_id === playerId && pending.reason === input.reason && pending.outcome === input.outcome) {
         return { ok: true, state: 'pending', version: m.version, reportId: pending.id, duplicate: true };
       }
-      if (m.version !== matchVersion) {
+      // 同じ版の画面から両者が同じ結果を入力した場合は、相手の先着報告を
+      // 承認として扱う。訂正や公開取消を挟んだ古い画面には適用しない。
+      const matchingConcurrentReport = m.state === 'pending' && pending
+        && pending.reporter_player_id !== playerId
+        && pending.reason === input.reason && pending.outcome === input.outcome
+        && pending.match_version === matchVersion && m.version === matchVersion + 1;
+      if (m.version !== matchVersion && !matchingConcurrentReport) {
         throw conflict('stale_match', '対戦情報が更新されています。最新の画面を確認してください。', { version: m.version });
       }
       const now = nowIso();
@@ -186,7 +192,7 @@ export function registerPlayer(r: Router) {
         `INSERT INTO result_reports (id, event_id, match_id, reporter_player_id, kind, reason, outcome, target_report_id, match_version, created_at)
          VALUES (?, ?, ?, ?, 'report', ?, ?, ?, ?, ?)`,
       ).bind(reportId, eventId, m.id, playerId, input.reason, input.outcome, pending?.id ?? null, matchVersion, now);
-      const g = matchGuard(db, m, matchVersion);
+      const g = matchGuard(db, m, m.version);
       const actor = { kind: 'player' as const, id: playerId };
 
       if (pending && pending.reporter_player_id !== playerId) {
@@ -221,7 +227,15 @@ export function registerPlayer(r: Router) {
         ...store(response),
       ]);
       return response;
-    }));
+    });
+    try {
+      return json(await submit());
+    } catch (e) {
+      // 両リクエストが未報告を読み取ってから片方が先に保存したケース。
+      // ロールバックされた版競合だけ1回再評価し、同内容なら合意として確定する。
+      if (!(e instanceof Error) || !/guard_ok/.test(e.message)) throw e;
+      return json(await submit());
+    }
   });
 
   // ---- 相手の申告（特定の版）を承認 ----
