@@ -106,16 +106,13 @@ export function registerAdmin(r: Router) {
     const tiebreakTop = body.tiebreakTop === undefined ? 3 : int(body.tiebreakTop, '同率解消範囲', { min: 0, max: 64 });
     const id = randomId();
     const now = nowIso();
-    // 初期版は同時に1大会のみ運用する
-    await guardedBatch(env.DB, [guard(env.DB, `NOT EXISTS (SELECT 1 FROM events WHERE state IN ('preparing','running'))`)], [
+    // 大会IDごとに独立して並行開催する。
+    await guardedBatch(env.DB, [], [
       env.DB.prepare(
         'INSERT INTO events (id, name, rule_version, planned_rounds, table_count, tiebreak_top, state, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
       ).bind(id, name, RULE_VERSION, plannedRounds, tableCount, tiebreakTop, 'preparing', now, now),
       audit(env.DB, id, actor, 'event.create', id, null, { name, plannedRounds, tableCount, tiebreakTop }),
-    ]).catch((e) => {
-      if (/guard_ok/.test(String(e))) throw conflict('active_event_exists', '進行中または準備中の大会があります。終了してから新しい大会を作成してください。');
-      throw e;
-    });
+    ]);
     return json({ id }, 201);
   });
 
@@ -131,6 +128,7 @@ export function registerAdmin(r: Router) {
       table_count: body.tableCount === undefined ? ev.table_count : int(body.tableCount, '卓数', { min: 1, max: 64 }),
       tiebreak_top: body.tiebreakTop === undefined ? ev.tiebreak_top : int(body.tiebreakTop, '同率解消範囲', { min: 0, max: 64 }),
     };
+    if (body.plannedRounds === 0 && ev.locked_rounds > 0) next.planned_rounds = ev.locked_rounds;
     if (next.planned_rounds !== 0 && next.planned_rounds < ev.current_round) {
       throw badRequest('invalid_input', '回戦数は実施済みの回戦数以上にしてください');
     }
@@ -177,9 +175,14 @@ export function registerAdmin(r: Router) {
     }
     let nextNo = Math.max(0, ...used) + 1;
     const now = nowIso();
-    const created: { id: string; number: number; name: string; code: string; credId: string; codeHash: string }[] = [];
+    const created: { id: string; number: number; name: string; competitorId: string | null; code: string; credId: string; codeHash: string }[] = [];
+    const roster = await env.DB.prepare('SELECT id, name FROM competitors WHERE id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(body.players.map((p: any) => p?.competitorId).filter(Boolean))).all<{id: string; name: string}>();
+    const rosterNames = new Map(roster.results.map(p => [p.id, p.name]));
     for (const p of body.players) {
-      const name = str(p?.name, '名前', { max: 50 });
+      const competitorId = p?.competitorId ? str(p.competitorId, '選手ID', { max: 64 }) : null;
+      if (competitorId && !rosterNames.has(competitorId)) throw notFound('名簿の選手が見つかりません');
+      const name = str((competitorId ? rosterNames.get(competitorId) : null) ?? p?.name, '名前', { max: 50 });
       let number: number;
       if (p?.number !== undefined && p?.number !== null && p?.number !== '') {
         number = int(Number(p.number), '参加者番号', { min: 1, max: 9999 });
@@ -190,13 +193,13 @@ export function registerAdmin(r: Router) {
       if (used.has(number)) throw badRequest('duplicate_number', `参加者番号 ${number} は使用済みです`);
       used.add(number);
       const code = newParticipantCode();
-      created.push({ id: randomId(), number, name, code, credId: randomId(), codeHash: await codeHash(secret, code) });
+      created.push({ id: randomId(), number, name, competitorId, code, credId: randomId(), codeHash: await codeHash(secret, code) });
     }
-    const rows = JSON.stringify(created.map((c) => ({ id: c.id, number: c.number, name: c.name, credId: c.credId, hash: c.codeHash })));
+    const rows = JSON.stringify(created.map((c) => ({ id: c.id, number: c.number, name: c.name, competitorId: c.competitorId, credId: c.credId, hash: c.codeHash })));
     await guardedBatch(env.DB, [guard(env.DB, `(SELECT state FROM events WHERE id = ?) <> 'finished' AND (SELECT COUNT(*) FROM players WHERE event_id = ?) + ? <= ?`, ev.id, ev.id, created.length, MAX_PLAYERS)], [
       env.DB.prepare(
-        `INSERT INTO players (id, event_id, number, name, status, created_at)
-         SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.number'), json_extract(value, '$.name'), 'active', ? FROM json_each(?)`,
+        `INSERT INTO players (id, event_id, number, name, status, created_at, competitor_id)
+         SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.number'), json_extract(value, '$.name'), 'active', ?, json_extract(value, '$.competitorId') FROM json_each(?)`,
       ).bind(ev.id, now, rows),
       env.DB.prepare(
         `INSERT INTO participant_credentials (id, event_id, player_id, code_hash, created_at)

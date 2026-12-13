@@ -16,11 +16,18 @@ let rankings = null;
 let rankingKey = null;
 let pairings = null;
 let poller = null;
+let pairingsLoading = false;
+let rankingsLoading = false;
 
 async function boot() {
   try {
     if (!eventId) {
-      const cur = await get('/common/events/current');
+      const listing = await get('/common/events');
+      if (listing.events.length > 1) {
+        mount(root, h('main', { class: 'narrow' }, h('h1', {}, '参加する大会を選択'), listing.events.map(e => h('p', {}, h('a', { href: '?event=' + encodeURIComponent(e.id) }, e.name + (e.state === 'finished' ? '（終了）' : ''))))));
+        return;
+      }
+      const cur = { event: listing.events[0] };
       if (!cur.event) return renderMessage('大会がまだ作成されていません', '運営から案内されたURLを開いてください。');
       eventId = cur.event.id;
       history.replaceState(null, '', `?event=${encodeURIComponent(eventId)}`);
@@ -84,6 +91,7 @@ function renderJoin(message) {
         try {
           await post('/player/join', { eventId, code: code.value });
           code.value = '';
+          rankings = null; rankingKey = null; pairings = null;
           await fetchState(true);
           startPolling();
         } catch (ex) {
@@ -123,6 +131,7 @@ function render() {
   mount(root,
     h('header', { class: 'appbar' }, h('div', { class: 'inner' },
       h('span', { class: 'title' }, ev.name),
+      h('small', {}, `予定 ${ev.plannedRounds || '未定'} 回戦`),
       h('span', { class: 'grow' }),
       h('small', { class: 'muted' }, `更新 ${fmtTime(lastFetch)}`),
       h('button', { class: 'small', onclick: () => manualRefresh() }, '更新'),
@@ -295,13 +304,15 @@ async function afterError(e) {
 
 // ---------- 組み合わせ・順位・履歴 ----------
 async function loadPairings(force = false) {
+  if (pairingsLoading || (pairings?.error && !force)) return;
   if (pairings && !force && pairings.round === state.event.currentRound && pairings.rev === state.revision) return;
+  pairingsLoading = true;
   try {
     const data = await get(`/player/events/${encodeURIComponent(eventId)}/pairings`);
     pairings = { round: state.event.currentRound, rev: state.revision, list: data.pairings };
   } catch (e) {
     pairings = { error: e.message };
-  }
+  } finally { pairingsLoading = false; }
   render();
 }
 
@@ -324,14 +335,16 @@ function renderPairings() {
 }
 
 async function loadRankings(force = false) {
+  if (rankingsLoading || (rankings?.error && !force)) return;
   const key = state.ranking ? `${state.ranking.roundNumber}:${state.ranking.publishedAt}:${state.ranking.invalidated}` : 'none';
   if (rankings && !force && rankingKey === key) return;
+  rankingsLoading = true;
   rankingKey = key;
   try {
     rankings = await get(`/player/events/${encodeURIComponent(eventId)}/rankings`);
   } catch (e) {
     rankings = { error: e.message };
-  }
+  } finally { rankingsLoading = false; }
   render();
 }
 
@@ -378,6 +391,7 @@ function renderHistory() {
       poller?.stop();
       poller = null;
       state = null;
+      rankings = null; rankingKey = null; pairings = null;
       renderJoin();
     } }, 'この端末からログアウト'),
   );

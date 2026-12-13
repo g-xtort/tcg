@@ -71,15 +71,15 @@ export function renderSettings(main) {
 }
 
 function eventsCard() {
-  const canCreate = !store.events.some((e) => e.state !== 'finished');
+  const canCreate = true;
   return h('div', { class: 'card' },
     h('h2', {}, '大会の切替・新規作成'),
-    h('p', { class: 'muted' }, '初期版は同時に1大会を運用します。終了（最終順位確定）・バックアップ後に次の大会を作成できます。過去の大会は閲覧できます。'),
+    h('p', { class: 'muted' }, '複数大会を並行して運営できます。操作対象の大会名を確認してください。設定をコピーして新しい大会を作成できます。'),
     h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, '大会名'), h('th', {}, '状態'), h('th', { class: 'num' }, '参加者'), h('th', {}, '作成'), h('th', {}, ''))),
       h('tbody', {}, store.events.map((e) => h('tr', {},
         h('td', {}, e.name), h('td', {}, badge(eventStateLabel(e.state))), h('td', { class: 'num' }, e.playerCount), h('td', {}, fmtDateTime(e.createdAt)),
-        h('td', {}, e.id === store.eventId ? badge('表示中', 'info') : h('button', { class: 'small', onclick: () => switchEvent(e.id) }, '表示')),
+        h('td', {}, e.id === store.eventId ? badge('表示中', 'info') : h('button', { class: 'small', onclick: () => switchEvent(e.id) }, '表示'), h('button', { class: 'small', onclick: () => createEventDialog(e) }, '設定をコピー')),
       ))),
     )),
     canCreate ? h('button', { class: 'primary', style: { marginTop: '10px' }, onclick: () => createEventDialog() }, '新しい大会を作成') : null,
@@ -101,11 +101,11 @@ export function renderNoEvent(main) {
   );
 }
 
-async function createEventDialog() {
-  const name = h('input', { type: 'text', placeholder: '例：第1回 ○○杯' });
-  const rounds = h('input', { type: 'number', min: 0, max: 20, value: 0 });
-  const tables = h('input', { type: 'number', min: 1, max: 64, value: 32 });
-  const top = h('input', { type: 'number', min: 0, max: 64, value: 3 });
+async function createEventDialog(template = {}) {
+  const name = h('input', { type: 'text', placeholder: '例：第1回 ○○杯', value: template.name ? template.name + '（コピー）' : '' });
+  const rounds = h('input', { type: 'number', min: 0, max: 20, value: template.plannedRounds ?? 0 });
+  const tables = h('input', { type: 'number', min: 1, max: 64, value: template.tableCount ?? 32 });
+  const top = h('input', { type: 'number', min: 0, max: 64, value: template.tiebreakTop ?? 3 });
   await dialog({
     title: '大会の作成',
     body: h('div', {},

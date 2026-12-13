@@ -17,8 +17,10 @@ export const store = {
 
 export async function refreshSnapshot({ full = false } = {}) {
   if (!store.eventId) return null;
+  const eventId = store.eventId;
   const q = !full && store.snap ? `?since=${store.snap.revision}&draftVersions=${encodeURIComponent(store.snap.draftKey ?? '')}` : '';
-  const data = await get(`/admin/events/${store.eventId}/snapshot${q}`);
+  const data = await get(`/admin/events/${eventId}/snapshot${q}`);
+  if (store.eventId !== eventId) return null;
   store.lastFetch = new Date();
   store.fetchError = null;
   if (!data.unchanged) {
@@ -30,7 +32,10 @@ export async function refreshSnapshot({ full = false } = {}) {
 
 /** 計算直前に必ず最新の一貫したスナップショットを取得する（別々に読んだデータを混在させない）。 */
 export async function freshSnapshot() {
-  store.snap = await get(`/admin/events/${store.eventId}/snapshot`);
+  const eventId = store.eventId;
+  const snap = await get(`/admin/events/${eventId}/snapshot`);
+  if (eventId !== store.eventId) throw new Error('操作対象の大会が変更されました');
+  store.snap = snap;
   store.lastFetch = new Date();
   store.notify();
   return store.snap;
@@ -97,6 +102,7 @@ export function penaltyLabel(type) {
 
 export function plannedRounds(snap) {
   if (snap.event.plannedRounds > 0) return snap.event.plannedRounds;
+  if (snap.event.lockedRounds > 0) return snap.event.lockedRounds;
   return standardRounds(snap.players.filter((p) => p.status === 'active').length) ?? 0;
 }
 

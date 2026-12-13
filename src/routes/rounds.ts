@@ -1,5 +1,5 @@
 // 管理者API：組み合わせ下書き・公開・取消・締切、結果確定・訂正、最終順位確定。
-import { BYE_POINTS, RULE_VERSION, RuleError, validateResultInput } from '../../public/shared/rules.js';
+import { BYE_POINTS, RULE_VERSION, RuleError, standardRounds, validateResultInput } from '../../public/shared/rules.js';
 import { audit, bumpRevision, guard, guardedBatch, nowIso, requireEventRow, withIdempotency, EventRow, RoundRow, MatchRow } from '../lib/db';
 import { badRequest, conflict, idempotencyKey, int, json, notFound, oneOf, optStr, readJson, str } from '../lib/http';
 import { randomId } from '../lib/crypto';
@@ -49,7 +49,7 @@ async function validateDraft(db: D1Database, ev: EventRow, n: number, pairs: Dra
   if (bye) use(bye);
   const active = [...status.entries()].filter(([, s]) => s === 'active').map(([id]) => id);
   if (active.some((id) => !seen.has(id))) errors.push('割り当てのない参加中の選手がいます');
-  if (active.length === 0) errors.push('参加中の選手がいません');
+  if (active.length < 2) errors.push('2名以上必要です。1名の場合は対戦なしで最終順位を確定してください');
   if (active.length % 2 === 0 && bye) errors.push('偶数人数では不戦勝を設定できません');
   if (active.length % 2 === 1 && !bye) errors.push('奇数人数では不戦勝が1名必要です');
   if (pairs.length > ev.table_count) errors.push(`有効卓数が不足しています（必要 ${pairs.length} / 設定 ${ev.table_count}）`);
@@ -137,6 +137,9 @@ export function registerRounds(r: Router) {
     if (n > 1 && prev?.state !== 'closed') throw conflict('previous_round_open', `第${n - 1}回戦が締切済みではありません`);
     const existing = await getRound(db, ev.id, n);
     if (existing && existing.state !== 'draft') throw conflict('round_already_published', `第${n}回戦は公開済みです`);
+    const expectedVersion = int(body.expectedVersion ?? 0, '下書き版', { min: 0, max: 1e9 });
+    const expectedId = body.expectedDraftId ?? null;
+    if ((existing?.version ?? 0) !== expectedVersion || (existing?.id ?? null) !== expectedId) throw conflict('stale_draft', '下書きが更新されています。再取得してください');
     const rematches = await validateDraft(db, ev, n, pairs, bye);
     if (rematches > 0 && !rematchApproved) {
       throw conflict('rematch_requires_approval', `再戦が${rematches}組含まれます。運営の承認が必要です。`, { rematches });
@@ -155,8 +158,9 @@ export function registerRounds(r: Router) {
         `(SELECT revision FROM events WHERE id = ?) = ? AND (SELECT state FROM events WHERE id = ?) <> 'finished'
          AND NOT EXISTS (SELECT 1 FROM rounds WHERE event_id = ? AND number = ? AND state <> 'draft')
          AND (? = 1 OR EXISTS (SELECT 1 FROM rounds WHERE event_id = ? AND number = ? AND state = 'closed'))
-         AND COALESCE((SELECT version FROM rounds WHERE event_id = ? AND number = ?), 0) = ?`,
-        ev.id, sourceRevision, ev.id, ev.id, n, n, ev.id, n - 1, ev.id, n, version - 1),
+         AND COALESCE((SELECT version FROM rounds WHERE event_id = ? AND number = ?), 0) = ?
+         AND COALESCE((SELECT id FROM rounds WHERE event_id = ? AND number = ?), '') = ?`,
+        ev.id, sourceRevision, ev.id, ev.id, n, n, ev.id, n - 1, ev.id, n, expectedVersion, ev.id, n, expectedId ?? ''),
     ], [
       db.prepare(`DELETE FROM match_seats WHERE round_id IN (${draftSub})`).bind(ev.id, n),
       db.prepare(`DELETE FROM matches WHERE round_id IN (${draftSub})`).bind(ev.id, n),
@@ -185,7 +189,10 @@ export function registerRounds(r: Router) {
     const n = roundNo(ctx);
     const ev = await requireEventRow(db, ctx.params.eventId);
     const draftSub = `SELECT id FROM rounds WHERE event_id = ? AND number = ? AND state = 'draft'`;
-    await db.batch([
+    const body = await readJson(ctx.request);
+    const expectedVersion = int(body.expectedVersion, '下書き版', { min: 1, max: 1e9 });
+    const expectedId = str(body.expectedDraftId, '下書きID', { max: 64 });
+    await guardedBatch(db, [guard(db, `(SELECT version FROM rounds WHERE id = ? AND event_id = ? AND number = ? AND state = 'draft') = ? AND (SELECT state FROM events WHERE id = ?) <> 'finished'`, expectedId, ev.id, n, expectedVersion, ev.id)], [
       db.prepare(`DELETE FROM match_seats WHERE round_id IN (${draftSub})`).bind(ev.id, n),
       db.prepare(`DELETE FROM matches WHERE round_id IN (${draftSub})`).bind(ev.id, n),
       db.prepare(`DELETE FROM rounds WHERE event_id = ? AND number = ? AND state = 'draft'`).bind(ev.id, n),
@@ -212,6 +219,10 @@ export function registerRounds(r: Router) {
         throw conflict('stale_revision', '下書き作成後に結果・参加者等が更新されました。組み合わせを再生成してください。', { revision: ev.revision });
       }
       if (round.rematch_count > 0 && !round.rematch_approved) throw conflict('rematch_requires_approval', '再戦の承認がありません');
+      const assigned = await db.prepare('SELECT * FROM matches WHERE round_id = ?').bind(round.id).all<MatchRow>();
+      await validateDraft(db, ev, n, assigned.results.filter(m => m.player_b).map(m => ({ table: m.table_number!, a: m.player_a, b: m.player_b! })), assigned.results.find(m => !m.player_b)?.player_a ?? null);
+      const count = await db.prepare("SELECT COUNT(*) AS n FROM players WHERE event_id = ? AND status = 'active'").bind(ev.id).first<{n: number}>();
+      const locked = ev.locked_rounds || ev.planned_rounds || standardRounds(count!.n) || 0;
       const now = nowIso();
       const response = { ok: true, number: n, revision: ev.revision + 1 };
       await guardedBatch(db, [
@@ -228,7 +239,7 @@ export function registerRounds(r: Router) {
            SELECT id, event_id, 'bye', 'A', ?, NULL, 1, 'system', ? FROM matches WHERE round_id = ? AND player_b IS NULL`,
         ).bind(BYE_POINTS, now, round.id),
         db.prepare(`UPDATE matches SET state = 'confirmed', version = version + 1, updated_at = ? WHERE round_id = ? AND player_b IS NULL`).bind(now, round.id),
-        db.prepare(`UPDATE events SET current_round = ?, state = 'running', revision = revision + 1, updated_at = ? WHERE id = ?`).bind(n, now, ev.id),
+        db.prepare(`UPDATE events SET current_round = ?, state = 'running', locked_rounds = ?, revision = revision + 1, updated_at = ? WHERE id = ?`).bind(n, locked, now, ev.id),
         audit(db, ev.id, actor, 'round.publish', `round:${n}`, null, { draftVersion }),
         ...store(response),
       ]);
@@ -369,6 +380,7 @@ export function registerRounds(r: Router) {
     const entries = await validateRanking(db, ev, n, body.ranking?.entries);
     await guardedBatch(db, [guard(db, `(SELECT revision FROM events WHERE id = ?) = ?`, ev.id, sourceRevision)], [
       ...rankingStatements(db, ev, n, sourceRevision, false, entries),
+      bumpRevision(db, ev.id),
       audit(db, ev.id, actor, 'ranking.republish', `round:${n}`, null, { sourceRevision }),
     ]);
     return json({ ok: true, roundNumber: n });
@@ -384,12 +396,14 @@ export function registerRounds(r: Router) {
     const key = idempotencyKey(body.idempotencyKey);
     return json(await withIdempotency(db, `finish:${ev.id}`, key, async (store) => {
       if (ev.state === 'finished') throw conflict('event_finished', '最終順位は確定済みです');
+      const count = await db.prepare('SELECT COUNT(*) AS n FROM players WHERE event_id = ?').bind(ev.id).first<{n: number}>();
+      if (!count?.n) throw conflict('no_players', '参加者がいません');
       const open = await db.prepare(`SELECT COUNT(*) AS c FROM rounds WHERE event_id = ? AND state = 'published'`).bind(ev.id).first<{ c: number }>();
       if ((open?.c ?? 0) > 0) throw conflict('round_open', '締切されていない回戦があります');
       if (sourceRevision !== ev.revision) throw conflict('stale_revision', '集計後にデータが更新されました。再取得して再計算してください。', { revision: ev.revision });
       const closedRounds = await db.prepare(`SELECT COUNT(*) AS c FROM rounds WHERE event_id = ? AND state = 'closed'`).bind(ev.id).first<{ c: number }>();
       const done = closedRounds?.c ?? 0;
-      if (ev.planned_rounds > 0 && done < ev.planned_rounds && body.force !== true) {
+      if ((ev.planned_rounds || ev.locked_rounds) > 0 && done < (ev.planned_rounds || ev.locked_rounds) && body.force !== true) {
         throw conflict('rounds_remaining', `予定回戦数（${ev.planned_rounds}）に達していません（実施 ${done}）。`, { done });
       }
       const entries = await validateRanking(db, ev, Math.max(done, 0), body.ranking?.entries);

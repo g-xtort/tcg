@@ -113,6 +113,7 @@ export interface EventRow {
   name: string;
   rule_version: string;
   planned_rounds: number;
+  locked_rounds: number;
   current_round: number;
   table_count: number;
   tiebreak_top: number;

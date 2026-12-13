@@ -82,17 +82,19 @@ export function penaltyKey(penalties, playerId) {
  */
 export function penaltyAdvice(penalties, playerId) {
   const list = penalties.filter((p) => p.playerId === playerId && !p.voided);
-  const cautions = list.filter((p) => p.type === 'caution').length;
-  const warnings = list.filter((p) => p.type === 'warning').length;
-  const effectiveWarnings = warnings + Math.floor(cautions / 2);
-  const hasDq = list.some((p) => p.type === 'disqualified' || p.type === 'expelled');
-  if (hasDq) return { level: 'disqualified', message: '失格／退場処分が記録済み' };
-  if (effectiveWarnings >= 2 || (warnings >= 1 && cautions >= 1)) {
-    return { level: 'suggest_dq', message: '累積により失格相当です（運営が裁定してください）' };
+  if (list.some(p => p.type === 'disqualified' || p.type === 'expelled')) return { level: 'disqualified', message: '失格／退場処分が記録済み' };
+  let cautions = 0, warned = false, pendingWarning = false;
+  for (const p of list) {
+    if (p.type === 'warning') {
+      // 注意2回から提案された警告の確定を二重に加算しない。
+      if (warned && !pendingWarning) return { level: 'suggest_dq', message: '累積により失格相当です（運営が裁定してください）' };
+      warned = true; pendingWarning = false;
+    } else if (p.type === 'caution') {
+      if (warned) return { level: 'suggest_dq', message: '警告後の注意により失格相当です（運営が裁定してください）' };
+      if (++cautions === 2) { warned = true; pendingWarning = true; }
+    }
   }
-  if (cautions >= 2 && warnings === 0) {
-    return { level: 'suggest_warning', message: '注意2回：警告相当です（運営が裁定してください）' };
-  }
+  if (pendingWarning) return { level: 'suggest_warning', message: '注意2回：警告相当です（運営が裁定してください）' };
   return { level: 'none', message: '' };
 }
 
