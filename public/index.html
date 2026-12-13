@@ -20,10 +20,15 @@
   </main>
   <script type="module">
     try {
-      const res = await fetch('/api/v1/common/events/current', { cache: 'no-store' });
-      const { event } = await res.json();
+      const res = await fetch('/api/v1/common/events', { cache: 'no-store' });
+      const { events } = await res.json();
+      const active = events.filter(e => e.state !== 'finished');
+      const event = active[0] ?? events[0];
       const st = document.getElementById('state');
-      if (event) {
+      if (active.length > 1) {
+        // 並行開催中は、リンク先（/player/）の一覧で参加する大会を選ぶ。
+        st.textContent = `${active.length}件の大会があります。次の画面で参加する大会を選んでください。`;
+      } else if (event) {
         document.getElementById('name').textContent = event.name;
         st.textContent = { preparing: '準備中', running: '進行中', finished: '終了しました' }[event.state] ?? '';
         document.getElementById('join').href = `/player/?event=${encodeURIComponent(event.id)}`;

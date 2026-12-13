@@ -116,7 +116,7 @@ function finishCard(snap, base, st, { allClosed, planned, done }) {
   if (diceContext !== context) { dice.clear(); diceContext = context; }
   const active = snap.players.filter((p) => p.status === 'active').length;
   const canFinish = (allClosed || (snap.rounds.length === 0 && active === 1)) && snap.event.state !== 'finished';
-  const groups = allClosed ? base.unresolved.map((g) => diceGroup(snap, g)) : [];
+  const groups = canFinish ? base.unresolved.map((g) => diceGroup(snap, g)) : [];
   const remaining = st.unresolved.length;
   return h('div', { class: 'card no-print' },
     h('h2', {}, '最終順位の確定'),
@@ -170,6 +170,7 @@ async function finish(planned, done) {
     h('p', {}, '最終順位と同率決着の記録を確定し、参加者に公開します。確定後は参加者からの報告・変更はできなくなります。'),
     early ? h('p', {}, h('strong', {}, `予定回戦数（${planned}）に達していませんが確定します。`)) : null,
   ], { okLabel: '確定する' }))) return;
+  let finished = false;
   try {
     const snap = await freshSnapshot();
     const base = liveStandings(snap);
@@ -184,11 +185,14 @@ async function finish(planned, done) {
       idempotencyKey: newKey(),
     });
     dice.clear();
+    finished = true;
     toast('最終順位を確定しました。バックアップを保存してください。');
   } catch (e) {
     showError(e, '確定できませんでした');
   } finally {
-    refreshNow();
+    await refreshNow();
+    // ダイス入力中は自動更新で再描画しないため、確定後は明示的に描き直す。
+    if (finished) rerender();
   }
 }
 

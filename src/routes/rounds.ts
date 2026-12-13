@@ -224,7 +224,8 @@ export function registerRounds(r: Router) {
       const assigned = await db.prepare('SELECT * FROM matches WHERE round_id = ?').bind(round.id).all<MatchRow>();
       await validateDraft(db, ev, n, assigned.results.filter(m => m.player_b).map(m => ({ table: m.table_number!, a: m.player_a, b: m.player_b! })), assigned.results.find(m => !m.player_b)?.player_a ?? null);
       const count = await db.prepare("SELECT COUNT(*) AS n FROM players WHERE event_id = ? AND status = 'active'").bind(ev.id).first<{n: number}>();
-      const locked = ev.locked_rounds || ev.planned_rounds || standardRounds(count!.n) || 0;
+      // 第1回戦の公開時に固定する。公開取消後の再公開では、その時点の人数から決め直す。
+      const locked = (n > 1 && ev.locked_rounds) || ev.planned_rounds || standardRounds(count!.n) || 0;
       const now = nowIso();
       const response = { ok: true, number: n, revision: ev.revision + 1 };
       await guardedBatch(db, [
@@ -273,7 +274,7 @@ export function registerRounds(r: Router) {
       db.prepare(`DELETE FROM match_results WHERE match_id IN (${ms})`).bind(round.id),
       db.prepare(`UPDATE matches SET state = 'unreported', pending_report_id = NULL, version = version + 1, updated_at = ? WHERE round_id = ?`).bind(now, round.id),
       db.prepare(`UPDATE rounds SET state = 'draft', published_at = NULL, version = version + 1, source_revision = ? WHERE id = ?`).bind(ev.revision + 1, round.id),
-      db.prepare(`UPDATE events SET current_round = ?, revision = revision + 1, updated_at = ? WHERE id = ?`).bind(n - 1, now, ev.id),
+      db.prepare(`UPDATE events SET current_round = ?, locked_rounds = ?, revision = revision + 1, updated_at = ? WHERE id = ?`).bind(n - 1, n === 1 ? 0 : ev.locked_rounds, now, ev.id),
       audit(db, ev.id, actor, 'round.unpublish', `round:${n}`, { affectedResults: confirmed?.c ?? 0 }, null, reason),
     ]);
     return json({ ok: true, revision: ev.revision + 1 });
@@ -405,8 +406,9 @@ export function registerRounds(r: Router) {
       if (sourceRevision !== ev.revision) throw conflict('stale_revision', '集計後にデータが更新されました。再取得して再計算してください。', { revision: ev.revision });
       const closedRounds = await db.prepare(`SELECT COUNT(*) AS c FROM rounds WHERE event_id = ? AND state = 'closed'`).bind(ev.id).first<{ c: number }>();
       const done = closedRounds?.c ?? 0;
-      if ((ev.planned_rounds || ev.locked_rounds) > 0 && done < (ev.planned_rounds || ev.locked_rounds) && body.force !== true) {
-        throw conflict('rounds_remaining', `予定回戦数（${ev.planned_rounds}）に達していません（実施 ${done}）。`, { done });
+      const planned = ev.planned_rounds || ev.locked_rounds;
+      if (done < planned && body.force !== true) {
+        throw conflict('rounds_remaining', `予定回戦数（${planned}）に達していません（実施 ${done}）。`, { done });
       }
       const entries = await validateRanking(db, ev, Math.max(done, 0), body.ranking?.entries);
       if (entries.some((e) => e.needsDecision) && body.force !== true) {

@@ -14,16 +14,25 @@ async function approve(eventId, application) {
     const selector = h('select', { 'aria-label': '共通名簿の選手' }, h('option', { value: '' }, '今回は名簿に関連付けない'),
       h('option', { value: '__new__' }, '共通名簿に新規登録して関連付ける'),
       competitors.map(p => h('option', { value: p.id }, `${p.name}（${p.id.slice(0, 8)}）`)));
+    const late = store.snap.event.currentRound > 0;
     const accepted = await confirmDialog('参加申込の承認', [h('p', {}, `${application.name} さんを大会参加者として登録します。`),
       h('label', {}, '総合ランキング用の共通名簿（任意）', selector),
       h('p', { class: 'muted' }, '初参加の方は新規登録、登録済みの方は名簿の選手を選んでください。新規登録では申込時の名前を使用します。'),
-      store.snap.event.currentRound > 0 ? h('p', { class: 'notice warn' }, '途中参加として承認します。次の組み合わせ生成から対象になります。') : null,
+      late ? h('p', { class: 'notice warn' }, '途中参加として承認します。次の組み合わせ生成から対象になります。') : null,
     ], { okLabel: '承認して参加者に登録' });
     if (!accepted) return;
-    const res = await post(`/admin/events/${eventId}/applications/${application.id}/approve`, {
+    const send = confirmLate => post(`/admin/events/${eventId}/applications/${application.id}/approve`, {
       competitorId: selector.value === '__new__' ? null : selector.value || null,
-      createCompetitor: selector.value === '__new__', confirmLate: true,
+      createCompetitor: selector.value === '__new__', confirmLate,
     });
+    let res;
+    try { res = await send(late); }
+    catch (e) {
+      // 確認画面を開いている間に第1回戦が公開された場合は、途中参加になることを確認し直す。
+      if (e.code !== 'late_entry_confirmation') throw e;
+      if (!await confirmDialog('途中参加の確認', `${application.name} さんの確認中に大会が始まりました。途中参加として承認しますか？次の組み合わせ生成から対象になります。`, { okLabel: '途中参加として承認' })) return;
+      res = await send(true);
+    }
     if (store.eventId === eventId && res.player) showIssued([res.player]);
     toast('参加を承認しました。申込者の画面に参加コードが表示されます。');
     await refreshNow();

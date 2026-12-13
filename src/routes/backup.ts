@@ -1,7 +1,7 @@
 // Copyright (C) 2026 g-xtort
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // バックアップ（JSON出力）と検証付き復元。認証秘密（参加コード・セッション・管理者）は含めない。
-import { RULE_VERSION, SCHEMA_VERSION } from '../../public/shared/rules.js';
+import { RULE_VERSION, SCHEMA_VERSION, standardRounds } from '../../public/shared/rules.js';
 import { requireSecret } from '../lib/auth';
 import { newParticipantCode, randomId } from '../lib/crypto';
 import { audit, guard, guardedBatch, nowIso } from '../lib/db';
@@ -50,6 +50,13 @@ const ID_COLUMNS: Record<TableName, string[]> = {
 };
 
 const EVENT_COLUMNS = ['name', 'rule_version', 'planned_rounds', 'current_round', 'table_count', 'tiebreak_top', 'state', 'revision', 'created_at', 'updated_at', 'finished_at', 'locked_rounds'];
+
+/** 固定回戦数。値のない旧形式では、マイグレーション0002と同じく第1回戦の割当人数から求める。 */
+function lockedRounds(ev: any, matches: any[]): number {
+  if (!(ev.current_round > 0)) return 0;
+  const seats = matches.filter((m) => m?.round_number === 1).reduce((sum, m) => sum + (m.player_b ? 2 : 1), 0);
+  return ev.locked_rounds || ev.planned_rounds || standardRounds(seats) || 0;
+}
 
 export function registerBackup(r: Router) {
   r.on('GET', '/api/v1/admin/events/:eventId/export', async (ctx) => {
@@ -142,7 +149,7 @@ export function registerBackup(r: Router) {
     const evState = ['preparing', 'running', 'finished'].includes(ev.state) ? ev.state : 'preparing';
     stmts.push(db.prepare(
       `INSERT INTO events (id, ${EVENT_COLUMNS.join(', ')}) VALUES (?, ${EVENT_COLUMNS.map(() => '?').join(', ')})`,
-    ).bind(newEventId, ...EVENT_COLUMNS.map((c) => (c === 'state' ? evState : c === 'locked_rounds' ? ev[c] ?? 0 : ev[c] ?? null))));
+    ).bind(newEventId, ...EVENT_COLUMNS.map((c) => (c === 'state' ? evState : c === 'locked_rounds' ? lockedRounds(ev, b.tables.matches) : ev[c] ?? null))));
 
     const order: TableName[] = ['players', 'event_timers', 'event_registrations', 'applications', 'rounds', 'matches', 'match_seats', 'result_reports', 'match_results', 'penalties', 'ranking_decisions', 'ranking_snapshots', 'ranking_entries', 'audit_logs'];
     for (const n of order) {

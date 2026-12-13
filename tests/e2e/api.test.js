@@ -507,6 +507,49 @@ describe('追加機能とレビュー回帰試験', () => {
     expect((await e.snap()).event.lockedRounds).toBe(4);
   });
 
+  it('第1回戦の公開取消後に人数を増やすと、再公開時の人数から回戦数を決め直す', async () => {
+    const e = await create(8);
+    await e.publish(await e.draft());
+    expect((await e.snap()).event.lockedRounds).toBe(3);
+    // 公開中に設定を保存しても、自動（0）のまま残る
+    await ok(c.patch(e.path, { plannedRounds: 0, tableCount: 32 }));
+    expect((await e.snap()).event).toMatchObject({ plannedRounds: 0, lockedRounds: 3 });
+    await ok(c.post(e.path + '/rounds/1/unpublish', { reason: 'test' }));
+    expect((await e.snap()).event.lockedRounds).toBe(0);
+    await ok(c.post(e.path + '/players', { players: Array.from({ length: 8 }, (_, i) => ({ name: '追加' + i })) }));
+    await e.publish(await e.draft());
+    expect((await e.snap()).event.lockedRounds).toBe(4);
+  });
+
+  it('旧形式の進行中大会を復元しても回戦数を固定し、途中終了の文面に予定数を表示する', async () => {
+    const e = await create(9);
+    await e.publish(await e.draft());
+    const backup = await ok(c.get(e.path + '/export'));
+    backup.schemaVersion = 1;
+    delete backup.event.locked_rounds; delete backup.tables.event_timers; delete backup.competitors;
+    const restored = await ok(c.post('/api/v1/admin/events/import', { backup, confirm: true }));
+    const path = '/api/v1/admin/events/' + restored.eventId;
+    const snap = () => ok(c.get(path + '/snapshot'));
+    await ok(c.patch(path + '/players/' + restored.players[0].id, { status: 'withdrawn', reason: 'test' }));
+    let s = await snap();
+    expect(s.event.lockedRounds).toBe(4);
+    for (const m of s.matches.filter(m => m.b)) await ok(c.put(path + '/matches/' + m.id + '/result', { matchVersion: m.version, reason: 'castle', outcome: 'A' }));
+    await ok(c.post(path + '/rounds/1/close', e.ranks(await snap())));
+    s = await snap();
+    const r = await c.post(path + '/finish', e.ranks(s));
+    expect(r.status).toBe(409);
+    expect(r.data.error).toMatchObject({ code: 'rounds_remaining', message: expect.stringContaining('予定回戦数（4）') });
+  });
+
+  it('開始前に1名だけ残った大会を、ダイス決着を記録して終了できる', async () => {
+    const e = await create(2, { tiebreakTop: 3 });
+    await ok(c.patch(e.path + '/players/' + e.players[0].id, { status: 'withdrawn', reason: 'test' }));
+    const s = await e.snap(), order = [e.players[1].id, e.players[0].id];
+    expect((await c.post(e.path + '/finish', e.ranks(s))).data.error.code).toBe('decision_required');
+    await ok(c.post(e.path + '/finish', e.ranks(s, [{ playerIds: order, order, rolls: [{ [order[0]]: 6, [order[1]]: 1 }], reason: 'ダイス' }])));
+    expect((await e.snap()).event.state).toBe('finished');
+  });
+
   it('古い下書き保存・削除、削除再作成による同じ版への上書きを拒否する', async () => {
     const e = await create();
     const first = await e.draft();
@@ -782,6 +825,20 @@ describe('大会参加申込と承認', () => {
     await ok(c.del(e.path + '/players/' + approved.player.id));
     expect((await e.snap()).players).toHaveLength(0);
     expect((await ok(state(e, t))).application.state).toBe('rejected');
+  });
+
+  it('大会開始後の承認は途中参加の確認を必要とする', async () => {
+    const e = await create(); await e.open(true);
+    const { applicationId } = await ok(apply(e, token()));
+    await ok(c.post(e.path + '/players', { players: [{ name: 'A' }, { name: 'B' }] }));
+    const s = await e.snap();
+    const gen = generatePairings({ players: s.players, matches: [], roundNumber: 1, seed: 1 });
+    const d = await ok(c.put(e.path + '/rounds/1/draft', { ...gen, sourceRevision: s.revision, expectedVersion: 0, expectedDraftId: null }));
+    await ok(c.post(e.path + '/rounds/1/publish', { draftVersion: d.version }));
+    const path = `${e.path}/applications/${applicationId}/approve`;
+    const r = await c.post(path, { confirmLate: false });
+    expect([r.status, r.data.error.code]).toEqual([409, 'late_entry_confirmation']);
+    await ok(c.post(path, { confirmLate: true }));
   });
 
   it('終了した大会は新規申込・承認・受付開始を拒否する', async () => {

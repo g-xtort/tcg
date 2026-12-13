@@ -130,7 +130,7 @@ export function registerAdmin(r: Router) {
       table_count: body.tableCount === undefined ? ev.table_count : int(body.tableCount, '卓数', { min: 1, max: 64 }),
       tiebreak_top: body.tiebreakTop === undefined ? ev.tiebreak_top : int(body.tiebreakTop, '同率解消範囲', { min: 0, max: 64 }),
     };
-    if (body.plannedRounds === 0 && ev.locked_rounds > 0) next.planned_rounds = ev.locked_rounds;
+    // 0（自動）はそのまま保存する。公開時に固定した locked_rounds が有効になる。
     if (next.planned_rounds !== 0 && next.planned_rounds < ev.current_round) {
       throw badRequest('invalid_input', '回戦数は実施済みの回戦数以上にしてください');
     }
