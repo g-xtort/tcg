@@ -7,15 +7,17 @@ import { joinUrl, penaltyLabel, statusBadge, store } from '../common.js';
 import { penaltyAdvice } from '../engine/standings.js';
 import { qrSvg } from './dashboard.js';
 
+let issuedEventId = null;
 let issued = null; // 直近に発行したコード（この画面でのみ一時表示）
 
 export function showIssued(list) {
-  issued = list;
+  issued = list; issuedEventId = store.eventId;
 }
 
 export function renderPlayers(main) {
   const snap = store.snap;
   const ev = snap.event;
+  if (issuedEventId !== ev.id) { issued = null; issuedEventId = ev.id; }
   const finished = ev.state === 'finished';
   const textarea = h('textarea', {
     placeholder: '1行に1名ずつ入力（例：山田太郎）\n参加者番号を指定する場合は「番号,名前」',

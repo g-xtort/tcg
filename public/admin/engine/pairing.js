@@ -79,7 +79,7 @@ export function generatePairings({ players, matches, roundNumber, seed, tableCou
     for (let i = 0; i < ids.length; i++) {
       for (let j = i + 1; j < ids.length; j++) {
         const d = points(ids[i]) - points(ids[j]);
-        const cost = metCount(ids[i], ids[j]) * unitRematch + d * d * unitScore + randomInt(rng, randMax + 1);
+        const cost = (metCount(ids[i], ids[j]) > 0 ? 1 : 0) * unitRematch + d * d * unitScore + randomInt(rng, randMax + 1);
         edges.push([i, j]);
         costs.push(cost);
       }

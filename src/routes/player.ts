@@ -65,7 +65,7 @@ export function registerPlayer(r: Router) {
   r.on('GET', '/api/v1/player/events/:eventId/state', async (ctx) => {
     const { eventId, playerId } = await playerCtx(ctx);
     const db = ctx.env.DB;
-    const ev = await db.prepare('SELECT id, name, state, current_round, planned_rounds, revision, updated_at FROM events WHERE id = ?').bind(eventId).first<any>();
+    const ev = await db.prepare('SELECT id, name, state, current_round, planned_rounds, locked_rounds, revision, updated_at FROM events WHERE id = ?').bind(eventId).first<any>();
     if (!ev) throw notFound('大会が見つかりません');
     const since = ctx.url.searchParams.get('since');
     if (since !== null && Number(since) === ev.revision) {
@@ -133,7 +133,7 @@ export function registerPlayer(r: Router) {
     return json({
       revision: ev.revision,
       serverTime: nowIso(),
-      event: { id: ev.id, name: ev.name, state: ev.state, currentRound: ev.current_round, plannedRounds: ev.planned_rounds },
+      event: { id: ev.id, name: ev.name, state: ev.state, currentRound: ev.current_round, plannedRounds: ev.planned_rounds || ev.locked_rounds },
       me: meRow,
       current,
       history: all.filter((m) => m !== current),

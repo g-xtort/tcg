@@ -1,6 +1,6 @@
 // 運営ダッシュボード：現在回戦・参加人数・確定数・未処理一覧・次の操作・参加用URL/QR。
 import { qrcode } from '../../vendor/qrcode.mjs';
-import { badge, h, mount } from '../../shared/ui.js';
+import { badge, h, mount, downloadFile, toast } from '../../shared/ui.js';
 import { go } from '../app.js';
 import {
   joinUrl, latestRound, matchBadge, nextRoundNumber, plannedRounds, pname, roundBadge, roundProgress, store,
@@ -94,8 +94,9 @@ export function renderDashboard(main) {
         h('div', { class: 'stack grow' },
           h('code', { style: { wordBreak: 'break-all' } }, url),
           h('div', { class: 'row' },
-            h('button', { class: 'small', onclick: () => navigator.clipboard?.writeText(url) }, 'URLをコピー'),
+            h('button', { class: 'small', onclick: async () => { try { await navigator.clipboard.writeText(url); toast('URLをコピーしました'); } catch { toast('コピーできませんでした。表示されたURLを選択してコピーしてください。', { error: true }); } } }, 'URLをコピー'),
             h('button', { class: 'small', onclick: () => window.print() }, '印刷'),
+            h('button', { class: 'small', onclick: () => downloadFile('event-qr.svg', qrSvg(url).querySelector('svg').outerHTML, 'image/svg+xml') }, 'QRを保存'),
           ),
         ),
       ),

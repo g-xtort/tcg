@@ -26,7 +26,7 @@ async function snapshot(c = admin, eventId = S.eventId) {
 async function saveDraft(n, { seed = 1000 + n, mutate } = {}) {
   const snap = await snapshot();
   const gen = generatePairings({ players: snap.players, matches: engineData(snap).matches, roundNumber: n, seed, tableCount: snap.event.tableCount });
-  let body = { sourceRevision: snap.revision, seed, pairs: gen.pairs, bye: gen.bye, rematchApproved: gen.rematches.length > 0 };
+  let body = { sourceRevision: snap.revision, expectedVersion: snap.rounds.find(r => r.number === n)?.version ?? 0, expectedDraftId: snap.rounds.find(r => r.number === n)?.id ?? null, seed, pairs: gen.pairs, bye: gen.bye, rematchApproved: gen.rematches.length > 0 };
   if (mutate) body = mutate(body);
   const r = await admin.put(`/api/v1/admin/events/${S.eventId}/rounds/${n}/draft`, body);
   return { r, gen, snap };
@@ -94,12 +94,12 @@ describe('共通・初期設定・認証', () => {
     expect((await evil.post('/api/v1/admin/events', { name: 'x' })).status).toBe(403);
   });
 
-  it('大会作成（同時に1大会のみ）', async () => {
+  it('複数大会を並行作成できる', async () => {
     let r = await admin.post('/api/v1/admin/events', { name: 'テスト大会', plannedRounds: 3, tableCount: 4, tiebreakTop: 3 });
     expect(r.status).toBe(201);
     S.eventId = r.data.id;
     r = await admin.post('/api/v1/admin/events', { name: '二つ目' });
-    expect(r.status).toBe(409);
+    expect(r.status).toBe(201);
   });
 
   it('参加者登録と個別コード発行・参加者認証（T28）', async () => {
@@ -452,5 +452,143 @@ describe('バックアップ・復元・セッション', () => {
     let last;
     for (let i = 0; i < 12; i++) last = await c.post('/api/v1/admin/login', { username: 'admin', password: `bad-${i}` });
     expect(last.status).toBe(429);
+  });
+});
+
+describe('追加機能とレビュー回帰試験', () => {
+  const c = admin2;
+  const ok = async request => { const r = await request; expect(r.status, JSON.stringify(r.data)).toBeLessThan(300); return r.data; };
+  const create = async (n = 2, config = {}) => {
+    const { id } = await ok(c.post('/api/v1/admin/events', { name: '追加試験', tiebreakTop: 0, ...config }));
+    const path = '/api/v1/admin/events/' + id;
+    const players = n ? (await ok(c.post(path + '/players', { players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i })) }))).players : [];
+    const snap = () => ok(c.get(path + '/snapshot'));
+    const draft = async (round = 1) => {
+      const s = await snap();
+      const gen = generatePairings({ players: s.players, matches: s.matches.filter(m => !m.draft), seed: round, roundNumber: round });
+      const existing = s.rounds.find(r => r.number === round);
+      const body = { ...gen, sourceRevision: s.revision, expectedDraftId: existing?.id ?? null, expectedVersion: existing?.version ?? 0, rematchApproved: true };
+      return { body, result: await ok(c.put(path + '/rounds/' + round + '/draft', body)) };
+    };
+    const publish = d => ok(c.post(path + '/rounds/1/publish', { draftVersion: d.result.version, idempotencyKey: key() }));
+    const ranks = (s, decisions = []) => ({ sourceRevision: s.revision, ranking: { entries: toSnapshotEntries(computeStandings({ ...s, decisions }, { cutoff: s.event.tiebreakTop })) }, decisions, idempotencyKey: key() });
+    return { id, path, players, snap, draft, publish, ranks };
+  };
+
+  it('棄権しても9名大会の予定4回戦を維持する', async () => {
+    const e = await create(9);
+    await e.publish(await e.draft());
+    expect((await e.snap()).event.lockedRounds).toBe(4);
+    await ok(c.patch(e.path + '/players/' + e.players[0].id, { status: 'withdrawn', reason: 'test' }));
+    expect((await e.snap()).event.lockedRounds).toBe(4);
+  });
+
+  it('古い下書き保存・削除、削除再作成による同じ版への上書きを拒否する', async () => {
+    const e = await create();
+    const first = await e.draft();
+    const second = await e.draft();
+    const old = { ...first.body, expectedVersion: first.result.version, expectedDraftId: first.result.roundId };
+    expect((await c.put(e.path + '/rounds/1/draft', old)).status).toBe(409);
+    expect((await c.del(e.path + '/rounds/1/draft', old)).status).toBe(409);
+    await ok(c.del(e.path + '/rounds/1/draft', { expectedVersion: second.result.version, expectedDraftId: second.result.roundId }));
+    await e.draft();
+    expect((await c.put(e.path + '/rounds/1/draft', old)).status).toBe(409);
+  });
+
+  it('公開取消後も棄権者を含む対戦の再公開を拒否する', async () => {
+    const e = await create(4);
+    await e.publish(await e.draft());
+    await ok(c.patch(e.path + '/players/' + e.players[0].id, { status: 'withdrawn', reason: 'test' }));
+    await ok(c.post(e.path + '/rounds/1/unpublish', { reason: 'test' }));
+    const s = await e.snap();
+    expect((await c.post(e.path + '/rounds/1/publish', { draftVersion: s.rounds[0].version })).status).toBe(400);
+    expect((await e.snap()).rounds[0].state).toBe('draft');
+  });
+
+  it('タイマーは大会ごとに永続化し、再取得・停止・再開と版の衝突を処理する', async () => {
+    const a = await create(), b = await create();
+    expect((await ok(c.get(a.path + '/timer'))).timer.version).toBe(0);
+    const started = await ok(c.post(a.path + '/timer', { action: 'start', expectedVersion: 0 }));
+    expect(started.timer.started_at).toBeTruthy();
+    expect((await ok(c.get(b.path + '/timer'))).timer.started_at).toBeNull();
+    expect((await c.post(a.path + '/timer', { action: 'pause', expectedVersion: 0 })).status).toBe(409);
+    const paused = await ok(c.post(a.path + '/timer', { action: 'pause', expectedVersion: 1 }));
+    expect(paused.timer.elapsed_ms).toBeGreaterThan(0);
+    expect(paused.timer.started_at).toBeNull();
+    expect((await ok(c.get(a.path + '/timer'))).timer).toEqual(paused.timer);
+    const reset = await ok(c.post(a.path + '/timer', { action: 'reset', expectedVersion: 2, durationSeconds: 60, extensionSeconds: 0 }));
+    expect(reset.timer).toMatchObject({ elapsed_ms: 0, duration_seconds: 60, extension_seconds: 0 });
+    expect((await new Client(base).get(a.path + '/timer')).status).toBe(401);
+    const p = new Client(base);
+    await ok(p.post('/api/v1/player/join', { eventId: a.id, code: a.players[0].code }));
+    expect((await p.post(a.path + '/timer', { action: 'start', expectedVersion: 3 })).status).toBe(401);
+    expect((await c.post(a.path + '/timer', { action: 'reset', expectedVersion: 3, durationSeconds: -1 })).status).toBe(400);
+    const backup = await ok(c.get(a.path + '/export'));
+    const restored = await ok(c.post('/api/v1/admin/events/import', { backup, confirm: true }));
+    expect((await ok(c.get('/api/v1/admin/events/' + restored.eventId + '/timer'))).timer).toMatchObject({ started_at: null, elapsed_ms: 0, duration_seconds: 60, extension_seconds: 0 });
+  });
+
+  it('再公開した順位は参加者の通常更新に反映し、ダイスの出目は復元後の選手IDに対応する', async () => {
+    const e = await create(2, { tiebreakTop: 3 });
+    await e.publish(await e.draft());
+    let s = await e.snap(), m = s.matches[0];
+    await ok(c.put(e.path + '/matches/' + m.id + '/result', { reason: 'castle', outcome: 'A', matchVersion: m.version }));
+    await ok(c.post(e.path + '/rounds/1/close', e.ranks(await e.snap())));
+    s = await e.snap(); m = s.matches[0];
+    await ok(c.put(e.path + '/matches/' + m.id + '/result', { reason: 'timeout', outcome: 'draw', note: 'test', matchVersion: m.version }));
+    s = await e.snap();
+    const p = new Client(base);
+    await ok(p.post('/api/v1/player/join', { eventId: e.id, code: e.players[0].code }));
+    await ok(c.post(e.path + '/rankings', e.ranks(s)));
+    const current = await ok(p.get('/api/v1/player/events/' + e.id + '/state?since=' + s.revision));
+    expect(current.unchanged).not.toBe(true);
+    expect(current.ranking.invalidated).toBe(false);
+    const ids = e.players.map(x => x.id);
+    const decisions = [{ playerIds: ids, order: ids, rolls: [{ [ids[0]]: 6, [ids[1]]: 2 }], reason: 'ダイス' }];
+    await ok(c.post(e.path + '/finish', e.ranks(await e.snap(), decisions)));
+    const exported = await ok(c.get(e.path + '/export'));
+    const restored = await ok(c.post('/api/v1/admin/events/import', { backup: exported, confirm: true }));
+    const res = await ok(c.get('/api/v1/admin/events/' + restored.eventId + '/snapshot'));
+    const dec = res.decisions[0];
+    expect(dec.playerIds.map(pid => dec.rolls[0][pid])).toEqual([6, 2]);
+    expect(Object.keys(dec.rolls[0])).not.toContain(ids[0]);
+  });
+
+  it('共通名簿から2大会に登録し、終了大会の順位ポイントを同名の別人ごとに集計する', async () => {
+    const roster = [];
+    for (let i = 0; i < 2; i++) roster.push((await ok(c.post('/api/v1/admin/competitors', { name: '同名選手' }))).competitor);
+    const events = [];
+    for (let i = 0; i < 2; i++) {
+      const e = await create(0);
+      const players = await ok(c.post(e.path + '/players', { players: roster.map(p => ({ competitorId: p.id })) }));
+      expect(players.players).toHaveLength(2);
+      expect((await c.post(e.path + '/players', { players: [{ competitorId: roster[0].id }] })).status).toBe(409);
+      await e.publish(await e.draft());
+      const s = await e.snap(), m = s.matches[0];
+      const winner = s.players.find(p => p.competitorId === roster[i].id).id;
+      await ok(c.put(e.path + '/matches/' + m.id + '/result', { reason: 'castle', outcome: m.a === winner ? 'A' : 'B', matchVersion: m.version }));
+      await ok(c.post(e.path + '/rounds/1/close', e.ranks(await e.snap())));
+      await ok(c.post(e.path + '/finish', e.ranks(await e.snap())));
+      events.push(e.id);
+    }
+    const exported = await ok(c.get('/api/v1/admin/events/' + events[0] + '/export'));
+    const restored = await ok(c.post('/api/v1/admin/events/import', { backup: exported, confirm: true }));
+    const restoredSnap = await ok(c.get('/api/v1/admin/events/' + restored.eventId + '/snapshot'));
+    expect(restoredSnap.players.map(p => p.competitorId).sort()).toEqual(roster.map(p => p.id).sort());
+    const legacy = structuredClone(exported);
+    legacy.schemaVersion = 1;
+    delete legacy.tables.event_timers;
+    delete legacy.competitors;
+    for (const p of legacy.tables.players) delete p.competitor_id;
+    expect((await c.post('/api/v1/admin/events/import', { backup: legacy, confirm: true })).status).toBe(201);
+    const series = await ok(c.post('/api/v1/admin/series', { name: '年間', points: [10, 7], eventIds: events }));
+    const data = await ok(c.get('/api/v1/admin/series/' + series.id));
+    const { aggregateSeries } = await import('../../public/admin/engine/series.js');
+    expect(aggregateSeries(data.rows, [10, 7]).map(p => [p.points, p.rank])).toEqual([[17, 1], [17, 1]]);
+    expect((await c.post('/api/v1/admin/series', { name: '重複', points: [10], eventIds: [events[0], events[0]] })).status).toBe(400);
+    expect((await c.post('/api/v1/admin/series', { name: '不正', points: [-1], eventIds: events })).status).toBe(400);
+    const unfinished = await create();
+    expect((await c.post('/api/v1/admin/series', { name: '未終了', points: [10], eventIds: [unfinished.id] })).status).toBe(409);
+    expect((await new Client(base).get('/api/v1/admin/series/' + series.id)).status).toBe(401);
   });
 });

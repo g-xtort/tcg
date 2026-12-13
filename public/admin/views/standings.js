@@ -7,6 +7,7 @@ import { pct, toSnapshotEntries } from '../engine/standings.js';
 
 // グループごとのダイス記録：key -> rolls[level][playerId] = 出目
 const dice = new Map();
+let diceContext = null;
 const gkey = (ids) => [...ids].sort().join('|');
 
 /** 出目から順序を決める。同値の選手のみ次の振り直しが必要。 */
@@ -43,6 +44,8 @@ function decisionsFromDice(unresolved) {
 export function renderStandings(main) {
   const snap = store.snap;
   const ev = snap.event;
+  const context = ev.id + ':' + snap.revision;
+  if (diceContext !== context) { dice.clear(); diceContext = context; }
   const finished = ev.state === 'finished';
   const base = liveStandings(snap);
   const decisions = finished ? [] : decisionsFromDice(base.unresolved);
@@ -107,9 +110,11 @@ export function renderStandings(main) {
 
 function finishCard(snap, base, st, { allClosed, planned, done }) {
   const ev = snap.event;
+  const context = ev.id + ':' + snap.revision;
+  if (diceContext !== context) { dice.clear(); diceContext = context; }
   const active = snap.players.filter((p) => p.status === 'active').length;
-  const canFinish = (allClosed || (snap.rounds.length === 0 && active <= 1)) && snap.event.state !== 'finished';
-  const groups = base.unresolved.map((g) => diceGroup(snap, g));
+  const canFinish = (allClosed || (snap.rounds.length === 0 && active === 1)) && snap.event.state !== 'finished';
+  const groups = allClosed ? base.unresolved.map((g) => diceGroup(snap, g)) : [];
   const remaining = st.unresolved.length;
   return h('div', { class: 'card no-print' },
     h('h2', {}, '最終順位の確定'),

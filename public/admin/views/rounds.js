@@ -11,9 +11,11 @@ import { collectRecords, toSnapshotEntries } from '../engine/standings.js';
 import { newSeed } from '../engine/rng.js';
 
 let edit = null; // { round, version, pairs, bye } 下書きの手動修正中の作業コピー
+let editEventId = null;
 
 export function renderRounds(main, arg) {
   const snap = store.snap;
+  if (editEventId !== snap.event.id) { edit = null; editEventId = snap.event.id; }
   const next = nextRoundNumber(snap);
   const maxN = Math.max(snap.rounds.length, next ?? 0, 1);
   let n = Number(arg);
@@ -76,20 +78,20 @@ async function generate(n, seed) {
       approved = await confirmDialog('運営の確認が必要です', [h('ul', {}, gen.warnings.map((w) => h('li', {}, w))), h('p', {}, '理由を確認のうえ、この組み合わせで下書きを保存しますか？')], { okLabel: '承認して保存' });
       if (!approved) return;
     }
-    await saveDraft(n, snap.revision, s, gen.pairs, gen.bye, approved || gen.rematches.length > 0);
+    await saveDraft(n, snap.revision, s, gen.pairs, gen.bye, approved || gen.rematches.length > 0, snap.rounds.find(r => r.number === n));
     toast(`第${n}回戦の下書きを保存しました（計算 ${ms}ms）`);
   } catch (e) {
     showError(e, '生成できませんでした');
   }
 }
 
-async function saveDraft(n, sourceRevision, seed, pairs, bye, rematchApproved) {
+async function saveDraft(n, sourceRevision, seed, pairs, bye, rematchApproved, expected) {
   try {
-    await put(`/admin/events/${store.eventId}/rounds/${n}/draft`, { sourceRevision, seed, pairs, bye, rematchApproved });
+    await put(`/admin/events/${store.eventId}/rounds/${n}/draft`, { sourceRevision, seed, pairs, bye, rematchApproved, expectedVersion: expected?.version ?? 0, expectedDraftId: expected?.id ?? null });
   } catch (e) {
     if (e.code === 'rematch_requires_approval' && !rematchApproved) {
       if (await confirmDialog('再戦の承認', `${e.message} 承認して保存しますか？`, { okLabel: '承認して保存' })) {
-        return saveDraft(n, sourceRevision, seed, pairs, bye, true);
+        return saveDraft(n, sourceRevision, seed, pairs, bye, true, expected);
       }
       return;
     }
@@ -179,7 +181,7 @@ function renderDraft(snap, round) {
             const fresh = await freshSnapshot();
             const approved = v.warnings.length === 0 || await confirmDialog('確認が必要な組み合わせ', [h('ul', {}, v.warnings.map((w) => h('li', {}, w))), h('p', {}, '承認して保存しますか？')], { okLabel: '承認して保存' });
             if (!approved) return;
-            await saveDraft(n, fresh.revision, round.seed, edit.pairs, edit.bye, v.warnings.length > 0);
+            await saveDraft(n, fresh.revision, round.seed, edit.pairs, edit.bye, v.warnings.length > 0, round);
             toast('修正を保存しました');
           } catch (e) { showError(e, '保存できませんでした'); }
         },
@@ -195,7 +197,7 @@ function renderDraft(snap, round) {
       } }, '再生成'),
       h('button', { class: 'danger', onclick: async () => {
         if (!(await confirmDialog('下書きの破棄', `第${n}回戦の下書きを破棄します。`, { okLabel: '破棄', danger: true }))) return;
-        try { await del(`/admin/events/${store.eventId}/rounds/${n}/draft`); edit = null; refreshNow(); } catch (e) { showError(e); }
+        try { await del(`/admin/events/${store.eventId}/rounds/${n}/draft`, { expectedVersion: round.version, expectedDraftId: round.id }); edit = null; refreshNow(); } catch (e) { showError(e); }
       } }, '下書き破棄'),
     ),
   );

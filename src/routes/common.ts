@@ -4,7 +4,7 @@ import { clearCookie, revokeSession } from '../lib/auth';
 import { json, notFound, readJson } from '../lib/http';
 import { Ctx, Router } from '../router';
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 export const API_VERSION = 'v1';
 
 export function registerCommon(r: Router) {
@@ -13,6 +13,8 @@ export function registerCommon(r: Router) {
   );
 
   // 参加画面の入口用：進行中（なければ最新）の大会の名称のみを返す
+  r.on('GET', '/api/v1/common/events', async ({ env }) => json({ events: (await env.DB.prepare('SELECT id, name, state FROM events ORDER BY created_at DESC LIMIT 100').all()).results }));
+
   r.on('GET', '/api/v1/common/events/current', async ({ env }: Ctx) => {
     const ev = await env.DB.prepare(
       `SELECT id, name, state FROM events ORDER BY CASE WHEN state IN ('preparing','running') THEN 0 ELSE 1 END, created_at DESC LIMIT 1`,

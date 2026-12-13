@@ -9,7 +9,12 @@ import { registerCommon } from './routes/common';
 import { registerPlayer } from './routes/player';
 import { registerRounds } from './routes/rounds';
 
+import { registerTimer } from './routes/timer';
+import { registerSeries } from './routes/series';
+
 const router = new Router();
+registerTimer(router);
+registerSeries(router);
 registerCommon(router);
 registerAdmin(router);
 registerRounds(router);

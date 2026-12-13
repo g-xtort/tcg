@@ -1,6 +1,6 @@
 // 管理者画面：認証・大会選択・ヘッダ常時表示・画面切替・定期更新。
 import { ApiError, Poller, get, post } from '../shared/api.js';
-import { badge, dialog, fmtTime, h, mount, toast } from '../shared/ui.js';
+import { badge, confirmDialog, dialog, fmtTime, h, mount, toast } from '../shared/ui.js';
 import { eventStateLabel, latestRound, refreshSnapshot, roundProgress, roundStateLabel, store } from './common.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderPlayers } from './views/players.js';
@@ -8,6 +8,9 @@ import { renderRounds } from './views/rounds.js';
 import { renderStandings } from './views/standings.js';
 import { renderPenalties } from './views/penalties.js';
 import { renderSettings, renderNoEvent } from './views/settings.js';
+
+import { renderTimer, stopTimerView } from './views/timer.js';
+import { renderSeries } from './views/series.js';
 
 const root = document.getElementById('app');
 
@@ -17,6 +20,8 @@ const NAV = [
   ['rounds', '組み合わせ・結果'],
   ['standings', '順位'],
   ['penalties', '罰則・裁定'],
+  ['timer', 'タイマー'],
+  ['series', '名簿・総合ランキング'],
   ['settings', '設定・保存'],
 ];
 const VIEWS = {
@@ -26,9 +31,12 @@ const VIEWS = {
   standings: renderStandings,
   penalties: renderPenalties,
   settings: renderSettings,
+  timer: renderTimer,
+  series: renderSeries,
 };
 
 let poller = null;
+let eventRequest = 0;
 const header = h('header', { class: 'appbar' });
 const nav = h('nav', { class: 'tabs', 'aria-label': '管理メニュー' });
 const main = h('main', { class: 'container', id: 'main' });
@@ -55,7 +63,9 @@ async function boot() {
 }
 
 export async function loadEvents(preferId) {
+  const request = ++eventRequest;
   const { events } = await get('/admin/events');
+  if (request !== eventRequest) return;
   store.events = events;
   const saved = preferId ?? sessionStorageGet('tcg_admin_event');
   const active = events.find((e) => e.state !== 'finished');
@@ -69,6 +79,9 @@ export async function loadEvents(preferId) {
 }
 
 export async function switchEvent(id) {
+  if (id !== store.eventId && main.querySelector('[data-editing="1"]') && !await confirmDialog('大会の切替', '入力中の内容を閉じて別の大会を表示しますか？')) { renderHeader(); return; }
+  stopTimerView();
+  delete main.dataset.view;
   await loadEvents(id);
   renderShell();
 }
@@ -109,6 +122,8 @@ function renderHeader() {
     return;
   }
   const last = latestRound(snap);
+  const selectedEvent = store.events.find(e => e.id === snap.event.id);
+  if (selectedEvent) Object.assign(selectedEvent, snap.event, { playerCount: snap.players.length });
   const prog = last ? roundProgress(snap, last.number) : null;
   const unconfirmed = prog ? prog.total - prog.confirmed : 0;
   const parts = [
@@ -125,6 +140,7 @@ function renderHeader() {
     : h('small', {}, `更新 ${fmtTime(store.lastFetch)}`);
   mount(header, h('div', { class: 'inner' },
     h('span', { class: 'title' }, snap.event.name),
+    h('select', { 'aria-label': '操作する大会', onchange: e => switchEvent(e.target.value) }, store.events.map(ev => h('option', { value: ev.id, selected: ev.id === store.eventId }, ev.name))),
     h('div', { class: 'statusline' }, parts),
     h('span', { class: 'grow' }),
     stale,
@@ -138,6 +154,7 @@ function renderNav() {
 }
 
 function renderView() {
+  if (route().view !== 'timer') stopTimerView();
   if (!store.eventId) {
     nav.hidden = true;
     return renderNoEvent(main);
@@ -146,7 +163,7 @@ function renderView() {
   if (!store.snap) return;
   const { view, arg } = route();
   // 入力中のフォームを定期更新で消さない
-  if (main.dataset.view === view && main.dataset.arg === (arg ?? '') && main.querySelector('[data-editing="1"]')) return;
+  if (main.dataset.view === view && main.dataset.arg === (arg ?? '') && main.querySelector('[data-editing="1"], [data-persistent="1"]')) return;
   main.dataset.view = view;
   main.dataset.arg = arg ?? '';
   try {
