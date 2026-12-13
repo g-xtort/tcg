@@ -14,7 +14,7 @@ const base = new URL(process.env.TCG_TEST_URL).origin;
 if (!base.startsWith('https://')) throw new Error('HTTPSのテスト環境が必要です');
 const runId = randomUUID();
 const prefix = 'CF-test-' + runId + '-';
-const dir = '.wrangler/upgrade-20261213';
+const dir = process.env.TCG_TEST_ARTIFACTS || `.wrangler/cloudflare-tests/${runId}`;
 mkdirSync(dir, { recursive: true });
 const adminId = randomUUID(), username = 'cf-test-' + runId;
 const password = randomBytes(24).toString('base64url'), salt = randomBytes(16);
@@ -28,7 +28,7 @@ const cleanup = [
   `DELETE FROM ranking_entries WHERE snapshot_id IN (SELECT id FROM ranking_snapshots WHERE event_id IN (${selectEvents}))`,
   ...['ranking_snapshots', 'result_reports', 'match_results'].map(t => `DELETE FROM ${t} WHERE event_id IN (${selectEvents})`),
   `DELETE FROM match_seats WHERE round_id IN (SELECT id FROM rounds WHERE event_id IN (${selectEvents}))`,
-  ...['matches', 'rounds', 'penalties', 'ranking_decisions', 'participant_credentials', 'event_timers'].map(t => `DELETE FROM ${t} WHERE event_id IN (${selectEvents})`),
+  ...['matches', 'rounds', 'penalties', 'ranking_decisions', 'participant_credentials', 'event_timers', 'applications', 'event_registrations'].map(t => `DELETE FROM ${t} WHERE event_id IN (${selectEvents})`),
   `DELETE FROM sessions WHERE event_id IN (${selectEvents}) OR subject_id = ${sqlQuote(adminId)}`,
   `DELETE FROM players WHERE event_id IN (${selectEvents})`,
   `DELETE FROM audit_logs WHERE event_id IN (${selectEvents}) OR actor_id = ${sqlQuote(adminId)}`,
@@ -82,12 +82,32 @@ try {
   d1(dir + '/temporary-admin-' + runId + '.sql');
   await test('HTTPS配信・バージョン・静的画面', async () => {
     const info = await ok(new Client(base).get('/api/v1/common/server-info'));
-    assert.equal(info.appVersion, '0.2.0'); assert.equal(info.schemaVersion, 2);
+    assert.equal(info.appVersion, '0.3.0'); assert.equal(info.schemaVersion, 3);
     for (const path of ['/', '/admin/', '/player/', '/vendor/qrcode.mjs', '/admin/views/timer.js', '/admin/views/series.js']) assert.equal((await fetch(base + path)).status, 200);
   });
   await test('既定5万回PBKDF2の管理者ログイン・セッション', async () => {
     for (const c of [admin, admin2]) await ok(c.post('/api/v1/admin/login', { username, password }));
     assert.equal((await ok(admin.get('/api/v1/admin/me'))).admin.username, username);
+  });
+  await test('申込URL・受付開始・名前登録・承認・本人の対戦画面ログイン', async () => {
+    const e = await create(0, 'applications');
+    assert.equal((await fetch(base + '/apply/?event=' + e.id)).status, 200);
+    await ok(admin.put(e.path + '/registration', { open: true, expectedVersion: 0 }));
+    const token = randomBytes(32).toString('hex');
+    const publicClient = new Client(base);
+    const { applicationId } = await ok(publicClient.post('/api/v1/common/events/' + e.id + '/applications', { name: prefix + '申込', receiptToken: token }));
+    assert.equal((await e.snapshot()).players.length, 0);
+    await expectStatus(publicClient.post(e.path + '/applications/' + applicationId + '/approve'), 401);
+    await ok(admin.post(e.path + '/applications/' + applicationId + '/approve', { createCompetitor: true }));
+    const player = (await e.snapshot()).players[0];
+    const roster = (await ok(admin.get('/api/v1/admin/competitors'))).competitors;
+    assert.equal(roster.find(p => p.id === player.competitorId)?.name, prefix + '申込');
+    const headers = { Authorization: 'Bearer ' + token };
+    const status = await ok(publicClient.req('GET', '/api/v1/common/events/' + e.id + '/application', undefined, headers));
+    assert.equal(status.application.state, 'approved'); assert.ok(status.code);
+    await ok(publicClient.req('POST', '/api/v1/common/events/' + e.id + '/application/claim', {}, headers));
+    await ok(publicClient.get('/api/v1/player/events/' + e.id + '/state'));
+    await expectStatus(new Client(base).get('/api/v1/common/events/' + e.id + '/application'), 401);
   });
   const a = await create(9, 'nine');
   await test('並行大会・旧下書きの上書きと削除拒否', async () => {
@@ -202,5 +222,6 @@ try {
   const report = { runId, base, testedAt: new Date().toISOString(), results, failure: failure?.message ?? null, cleanupPassed, requestCount: requests.length, p50ms: times[Math.floor(times.length * .5)], p95ms: times[Math.floor(times.length * .95)], maxMs: times.at(-1), statuses: Object.fromEntries([...new Set(requests.map(x => x.status))].map(s => [s, requests.filter(x => x.status === s).length])), rounds: manifest.rounds ?? [], requests };
   writeFileSync(dir + '/remote-test-results.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ passed: results.length, failure: report.failure, cleanupPassed, requests: requests.length, p95ms: report.p95ms, statuses: report.statuses }));
+  console.log('Artifacts ' + dir);
 }
 if (failure) process.exitCode = 1;

@@ -246,6 +246,7 @@ export function registerAdmin(r: Router) {
     if (!p) throw notFound('参加者が見つかりません');
     await guardedBatch(env.DB, [guard(env.DB, 'NOT EXISTS (SELECT 1 FROM match_seats WHERE player_id = ?) AND NOT EXISTS (SELECT 1 FROM penalties WHERE player_id = ?)', p.id, p.id)], [
       env.DB.prepare('DELETE FROM participant_credentials WHERE player_id = ?').bind(p.id),
+      env.DB.prepare("UPDATE applications SET state = 'rejected', player_id = NULL, decided_at = ?, decided_by = ?, note = '運営が参加者登録を取り消しました' WHERE player_id = ?").bind(nowIso(), actor.id, p.id),
       env.DB.prepare(`UPDATE sessions SET revoked_at = ? WHERE subject_id = ? AND kind = 'player' AND revoked_at IS NULL`).bind(nowIso(), p.id),
       env.DB.prepare('DELETE FROM players WHERE id = ?').bind(p.id),
       bumpRevision(env.DB, ev.id),
@@ -338,6 +339,6 @@ export function registerAdmin(r: Router) {
 }
 
 /** 下書きの版を含めた変更検知キー（下書き保存は大会revisionを変えないため）。 */
-export function draftKey(snap: { rounds: { state: string; number: number; version: number }[] }) {
-  return snap.rounds.filter((r) => r.state === 'draft').map((r) => `${r.number}.${r.version}`).join(',');
+export function draftKey(snap: { rounds: { state: string; number: number; version: number }[]; registration: { version: number } }) {
+  return snap.rounds.filter((r) => r.state === 'draft').map((r) => `${r.number}.${r.version}`).join(',') + `;registration=${snap.registration.version}`;
 }

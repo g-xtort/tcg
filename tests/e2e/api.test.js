@@ -592,3 +592,197 @@ describe('追加機能とレビュー回帰試験', () => {
     expect((await new Client(base).get('/api/v1/admin/series/' + series.id)).status).toBe(401);
   });
 });
+
+describe('大会参加申込と承認', () => {
+  const c = admin2;
+  const ok = async p => { const r = await p; expect(r.status, JSON.stringify(r.data)).toBeLessThan(300); return r.data; };
+  const token = () => crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
+  const state = (e, t, client = new Client(base)) => client.req('GET', `/api/v1/common/events/${e.id}/application`, undefined, { Authorization: 'Bearer ' + t });
+  const apply = (e, t, name = '申込選手') => new Client(base).post(`/api/v1/common/events/${e.id}/applications`, { name, receiptToken: t });
+  const create = async () => {
+    const { id } = await ok(c.post('/api/v1/admin/events', { name: '申込試験', tiebreakTop: 0 }));
+    const path = '/api/v1/admin/events/' + id;
+    const snap = () => ok(c.get(path + '/snapshot'));
+    const open = async value => ok(c.put(path + '/registration', { open: value, expectedVersion: (await snap()).registration.version }));
+    return { id, path, snap, open };
+  };
+
+  it('申込ページを配信し、既定は受付停止、管理者だけ受付を開始できる', async () => {
+    const e = await create();
+    expect((await fetch(base + '/apply/?event=' + e.id)).status).toBe(200);
+    const info = await ok(new Client(base).get(`/api/v1/common/events/${e.id}/registration`));
+    expect(info.open).toBe(false);
+    expect((await apply(e, token())).status).toBe(409);
+    expect((await new Client(base).put(e.path + '/registration', { open: true, expectedVersion: 0 })).status).toBe(401);
+    await e.open(true);
+    expect((await ok(new Client(base).get(`/api/v1/common/events/${e.id}/registration`))).open).toBe(true);
+    expect((await c.put(e.path + '/registration', { open: false, expectedVersion: 0 })).status).toBe(409);
+    expect((await apply(e, token(), ' ')).status).toBe(400);
+    expect((await apply(e, 'invalid')).status).toBe(400);
+    expect((await apply(e, token(), 'x'.repeat(51))).status).toBe(400);
+  });
+
+  it('申込と再送では参加者を追加せず、申込だけの更新も管理端末へ通知する', async () => {
+    const e = await create(); await e.open(true);
+    const before = await e.snap(), t = token();
+    const first = await ok(apply(e, t));
+    expect(await ok(apply(e, t))).toEqual(first);
+    expect((await apply(e, t, '別名')).status).toBe(409);
+    const after = await e.snap();
+    expect(after.players).toHaveLength(0);
+    expect(after.applications).toHaveLength(1);
+    expect(after.revision).toBe(before.revision);
+    const update = await ok(c.get(e.path + '/snapshot?since=' + before.revision + '&draftVersions=' + encodeURIComponent(before.draftKey)));
+    expect(update.unchanged).not.toBe(true);
+    expect(update.applications[0].state).toBe('pending');
+    const applicant = await ok(state(e, t));
+    expect(applicant.code).toBeNull(); expect(applicant.player).toBeNull();
+    expect((await new Client(base).req('POST', `/api/v1/common/events/${e.id}/application/claim`, {}, { Authorization: 'Bearer ' + t })).status).toBe(409);
+    await e.open(false);
+    expect((await apply(e, token())).status).toBe(409);
+    expect(await ok(apply(e, t))).toEqual(first);
+    await ok(c.post(`${e.path}/applications/${first.applicationId}/approve`));
+    expect((await e.snap()).players).toHaveLength(1);
+  });
+
+  it('確認情報なし・他の申込者・他大会からは名前やコードを閲覧できない', async () => {
+    const e = await create(), other = await create(); await e.open(true);
+    const t = token(); await ok(apply(e, t, '本人だけの名前'));
+    expect((await new Client(base).get(`/api/v1/common/events/${e.id}/application`)).status).toBe(401);
+    expect((await new Client(base).get(`/api/v1/common/events/${e.id}/application?receiptToken=${t}`)).status).toBe(401);
+    expect((await state(e, token())).status).toBe(404);
+    expect((await state(other, t)).status).toBe(404);
+    expect(JSON.stringify(await ok(new Client(base).get(`/api/v1/common/events/${e.id}/registration`)))).not.toContain('本人だけの名前');
+  });
+
+  it('2管理者が同時承認しても1名だけ追加し、本人がコードを受け取り対戦画面へログインできる', async () => {
+    const e = await create(); await e.open(true);
+    const t = token(), { applicationId } = await ok(apply(e, t));
+    const approvePath = `${e.path}/applications/${applicationId}/approve`;
+    expect((await new Client(base).post(approvePath)).status).toBe(401);
+    const beforeRoster = (await ok(c.get('/api/v1/admin/competitors'))).competitors;
+    const responses = await Promise.all([c, admin].map(client => client.post(approvePath, { createCompetitor: true })));
+    expect(responses.filter(r => r.status === 201)).toHaveLength(1);
+    expect(responses.every(r => [200, 201, 409].includes(r.status))).toBe(true);
+    expect((await e.snap()).players).toHaveLength(1);
+    const newRoster = (await ok(c.get('/api/v1/admin/competitors'))).competitors.filter(p => !beforeRoster.some(old => old.id === p.id));
+    expect(newRoster).toHaveLength(1);
+    expect(newRoster[0].name).toBe('申込選手');
+    expect((await e.snap()).players[0].competitorId).toBe(newRoster[0].id);
+    expect((await c.post(approvePath)).status).toBe(200);
+    expect((await ok(c.get('/api/v1/admin/competitors'))).competitors).toHaveLength(beforeRoster.length + 1);
+    const own = await ok(state(e, t));
+    expect(own.code).toBe(responses.find(r => r.status === 201).data.player.code);
+    expect(own.application.state).toBe('approved');
+    const client = new Client(base);
+    const claim = await client.req('POST', `/api/v1/common/events/${e.id}/application/claim`, {}, { Authorization: 'Bearer ' + t });
+    expect(claim.status).toBe(200);
+    expect(claim.headers.get('set-cookie')).toMatch(/HttpOnly; Secure; SameSite=Strict/);
+    expect((await client.get(`/api/v1/player/events/${e.id}/state`)).status).toBe(200);
+    expect((await client.post(approvePath)).status).toBe(401);
+    const anotherDevice = new Client(base);
+    expect((await anotherDevice.post('/api/v1/player/join', { eventId: e.id, code: own.code })).status).toBe(200);
+    await ok(c.post(`${e.path}/players/${(await e.snap()).players[0].id}/reissue-code`));
+    expect((await ok(state(e, t))).credentialUnavailable).toBe(true);
+    expect((await ok(state(e, t))).code).toBeNull();
+    expect((await client.req('POST', `/api/v1/common/events/${e.id}/application/claim`, {}, { Authorization: 'Bearer ' + t })).status).toBe(409);
+  });
+
+  it('見送り理由は本人に表示され、参加者登録・後からの承認は行われない', async () => {
+    const e = await create(); await e.open(true);
+    const t = token(), { applicationId } = await ok(apply(e, t));
+    await ok(c.post(`${e.path}/applications/${applicationId}/reject`, { note: '定員の都合' }));
+    const own = await ok(state(e, t));
+    expect(own.application).toMatchObject({ state: 'rejected', note: '定員の都合' });
+    expect((await e.snap()).players).toHaveLength(0);
+    expect((await c.post(`${e.path}/applications/${applicationId}/approve`)).status).toBe(409);
+  });
+
+  it('64名上限直前に別々の申込を同時承認しても定員を超えない', async () => {
+    const e = await create(); await e.open(true);
+    await ok(c.post(e.path + '/players', { players: Array.from({ length: 63 }, (_, i) => ({ name: '既存' + i })) }));
+    const ids = await Promise.all([token(), token()].map(async t => (await ok(apply(e, t))).applicationId));
+    const beforeRoster = (await ok(c.get('/api/v1/admin/competitors'))).competitors;
+    const responses = await Promise.all(ids.map(id => c.post(`${e.path}/applications/${id}/approve`, { createCompetitor: true })));
+    expect(responses.map(r => r.status).sort()).toEqual([201, 409]);
+    const s = await e.snap();
+    expect(s.players).toHaveLength(64);
+    expect(s.applications.filter(a => a.state === 'approved')).toHaveLength(1);
+    expect(s.applications.filter(a => a.state === 'pending')).toHaveLength(1);
+    expect((await ok(c.get('/api/v1/admin/competitors'))).competitors).toHaveLength(beforeRoster.length + 1);
+    const pending = s.applications.find(a => a.state === 'pending');
+    expect((await c.post(`${e.path}/applications/${pending.id}/approve`, { createCompetitor: true })).status).toBe(409);
+    expect((await ok(c.get('/api/v1/admin/competitors'))).competitors).toHaveLength(beforeRoster.length + 1);
+  });
+
+  it('名簿の新規登録と既存選手の指定を混在させず、同名の別人を自動で統合しない', async () => {
+    const e = await create(); await e.open(true);
+    const name = '同名の申込選手';
+    const { competitor } = await ok(c.post('/api/v1/admin/competitors', { name }));
+    const { applicationId } = await ok(apply(e, token(), name));
+    const path = `${e.path}/applications/${applicationId}/approve`;
+    for (const body of [{ createCompetitor: 'true' }, { createCompetitor: true, competitorId: competitor.id }, { competitorId: false }]) {
+      expect((await c.post(path, body)).status).toBe(400);
+    }
+    expect((await e.snap()).players).toHaveLength(0);
+    const approved = await ok(c.post(path, { createCompetitor: true }));
+    const player = (await e.snap()).players.find(p => p.id === approved.player.id);
+    expect(player.competitorId).not.toBe(competitor.id);
+    expect((await ok(c.get('/api/v1/admin/competitors'))).competitors.find(p => p.id === player.competitorId).name).toBe(name);
+  });
+
+  it('申込履歴を復元し、確認用の秘密を含めず、復元先の受付は閉じる', async () => {
+    const e = await create(); await e.open(true);
+    const t = token(), { applicationId } = await ok(apply(e, t));
+    await ok(c.post(`${e.path}/applications/${applicationId}/approve`));
+    await ok(apply(e, token(), '未承認'));
+    const exported = await ok(c.get(e.path + '/export'));
+    expect(exported.tables.applications).toHaveLength(2);
+    expect(JSON.stringify(exported)).not.toContain(t);
+    expect(JSON.stringify(exported)).not.toContain('receipt_hash');
+    const restored = await ok(c.post('/api/v1/admin/events/import', { backup: exported, confirm: true }));
+    const s = await ok(c.get(`/api/v1/admin/events/${restored.eventId}/snapshot`));
+    expect(s.registration.open).toBe(false);
+    expect(s.applications.map(a => a.state).sort()).toEqual(['approved', 'pending']);
+    expect(s.applications.find(a => a.state === 'approved').playerId).toBe(s.players[0].id);
+    expect((await state({ id: restored.eventId }, t)).status).toBe(404);
+    // 復元した保留申込も運営が承認し、コードを本人へ渡せる。
+    const approved = await ok(c.post(`/api/v1/admin/events/${restored.eventId}/applications/${s.applications.find(a => a.state === 'pending').id}/approve`));
+    expect(approved.player.code).toMatch(/^[2-9A-Z]{5}-[2-9A-Z]{5}$/);
+  });
+
+  it('申込から登録した参加者の削除は承認を取り消し、旧確認情報では入場できない', async () => {
+    const e = await create(); await e.open(true);
+    const t = token(), { applicationId } = await ok(apply(e, t));
+    const approved = await ok(c.post(`${e.path}/applications/${applicationId}/approve`));
+    await ok(c.del(e.path + '/players/' + approved.player.id));
+    expect((await e.snap()).players).toHaveLength(0);
+    expect((await ok(state(e, t))).application.state).toBe('rejected');
+  });
+
+  it('終了した大会は新規申込・承認・受付開始を拒否する', async () => {
+    const e = await create(); await e.open(true);
+    const { applicationId } = await ok(apply(e, token()));
+    await ok(c.post(e.path + '/players', { players: [{ name: '優勝者' }] }));
+    const s = await e.snap();
+    await ok(c.post(e.path + '/finish', { sourceRevision: s.revision, ranking: { entries: toSnapshotEntries(computeStandings(s, { cutoff: 0 })) } }));
+    expect((await ok(new Client(base).get(`/api/v1/common/events/${e.id}/registration`))).open).toBe(false);
+    expect((await apply(e, token())).status).toBe(409);
+    expect((await c.post(`${e.path}/applications/${applicationId}/approve`)).status).toBe(409);
+    expect((await c.put(e.path + '/registration', { open: true, expectedVersion: (await e.snap()).registration.version })).status).toBe(409);
+  });
+
+  it('承認時に共通名簿へ関連付け、古い組み合わせ下書きの公開を拒否する', async () => {
+    const e = await create(); await e.open(true);
+    await ok(c.post(e.path + '/players', { players: [{ name: '既存A' }, { name: '既存B' }] }));
+    const s = await e.snap();
+    const gen = generatePairings({ players: s.players, matches: [], roundNumber: 1, seed: 1 });
+    const draft = await ok(c.put(e.path + '/rounds/1/draft', { ...gen, sourceRevision: s.revision, expectedVersion: 0, expectedDraftId: null }));
+    const { competitor } = await ok(c.post('/api/v1/admin/competitors', { name: '共通名簿の選手' }));
+    const { applicationId } = await ok(apply(e, token(), '大会用の名前'));
+    const approved = await ok(c.post(`${e.path}/applications/${applicationId}/approve`, { competitorId: competitor.id }));
+    const player = (await e.snap()).players.find(p => p.id === approved.player.id);
+    expect(player).toMatchObject({ name: '大会用の名前', competitorId: competitor.id });
+    expect((await c.post(e.path + '/rounds/1/publish', { draftVersion: draft.version })).status).toBe(409);
+  });
+});

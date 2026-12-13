@@ -11,12 +11,14 @@ import { renderSettings, renderNoEvent } from './views/settings.js';
 
 import { renderTimer, stopTimerView } from './views/timer.js';
 import { renderSeries } from './views/series.js';
+import { renderApplications } from './views/applications.js';
 
 const root = document.getElementById('app');
 
 const NAV = [
   ['dashboard', 'ダッシュボード'],
   ['players', '参加者'],
+  ['applications', '参加申込'],
   ['rounds', '組み合わせ・結果'],
   ['standings', '順位'],
   ['penalties', '罰則・裁定'],
@@ -27,6 +29,7 @@ const NAV = [
 const VIEWS = {
   dashboard: renderDashboard,
   players: renderPlayers,
+  applications: renderApplications,
   rounds: renderRounds,
   standings: renderStandings,
   penalties: renderPenalties,

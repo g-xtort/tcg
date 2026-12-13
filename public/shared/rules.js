@@ -2,7 +2,7 @@
 // ブラウザ（管理者・参加者画面）とWorkers（1試合分の検証）の双方から読み込む純粋モジュール。
 
 export const RULE_VERSION = 'moncolle-ver2.50-2025-09-11';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const MAX_PLAYERS = 64;
 
 /**

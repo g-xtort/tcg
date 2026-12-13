@@ -3,7 +3,7 @@ import { qrcode } from '../../vendor/qrcode.mjs';
 import { badge, h, mount, downloadFile, toast } from '../../shared/ui.js';
 import { go } from '../app.js';
 import {
-  joinUrl, latestRound, matchBadge, nextRoundNumber, plannedRounds, pname, roundBadge, roundProgress, store,
+  applicationUrl, joinUrl, latestRound, matchBadge, nextRoundNumber, plannedRounds, pname, roundBadge, roundProgress, store,
 } from '../common.js';
 
 export function qrSvg(text) {
@@ -74,6 +74,11 @@ export function renderDashboard(main) {
       last ? h('p', { style: { marginTop: '10px' } }, `第${last.number}回戦 `, roundBadge(last.state)) : null,
     ),
     h('div', { class: 'card' }, h('h2', {}, '次の操作'), action),
+    h('div', { class: 'card' }, h('h2', {}, '大会参加の申込'),
+      h('p', {}, `承認待ち ${snap.applications.filter(a => a.state === 'pending').length}件・${snap.registration.open ? '新規申込を受付中' : '新規申込の受付停止中'}`),
+      h('p', {}, '申込者が名前を入力し、運営の承認後に参加者として登録されます。'),
+      h('button', { class: 'primary', onclick: () => go('applications') }, '申込URL・QRと承認一覧'),
+      h('p', {}, h('a', { href: applicationUrl(ev.id), target: '_blank', rel: 'noopener' }, applicationUrl(ev.id)))),
     pending.length ? h('div', { class: 'card' },
       h('h2', {}, `未処理の対戦（${pending.length}）`),
       h('div', { class: 'table-wrap' }, h('table', {},
@@ -87,7 +92,7 @@ export function renderDashboard(main) {
       h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { onclick: () => go('rounds', last.number) }, '結果入力・裁定へ')),
     ) : null,
     h('div', { class: 'card' },
-      h('h2', {}, '参加者用URL・QRコード'),
+      h('h2', {}, '承認済み参加者の対戦画面URL・QRコード'),
       h('p', {}, '大会共通のURLです。参加者は各自の個別参加コードで本人認証します（QRだけでは他人の操作はできません）。'),
       h('div', { class: 'row' },
         qrSvg(url),

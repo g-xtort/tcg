@@ -11,10 +11,12 @@ import { registerRounds } from './routes/rounds';
 
 import { registerTimer } from './routes/timer';
 import { registerSeries } from './routes/series';
+import { registerApplications } from './routes/applications';
 
 const router = new Router();
 registerTimer(router);
 registerSeries(router);
+registerApplications(router);
 registerCommon(router);
 registerAdmin(router);
 registerRounds(router);
