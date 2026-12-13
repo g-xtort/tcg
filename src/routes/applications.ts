@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { MAX_PLAYERS } from '../../public/shared/rules.js';
 import { checkRateLimit, clientIp, createSession, recordFailure, requireSecret } from '../lib/auth';
 import { hmacHex, newParticipantCode, randomId } from '../lib/crypto';

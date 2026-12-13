@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { describe, it, expect } from 'vitest';
 import { maxWeightMatching } from '../../public/admin/engine/blossom.js';
 import { createRng, randomInt } from '../../public/admin/engine/rng.js';
@@ -65,6 +67,16 @@ describe('maxWeightMatching', () => {
       .toEqual([-1, 8, 3, 2, 6, 9, 4, 10, 1, 5, 7, 12, 11]);
   });
 
+  it('handles negative/zero/fractional weights, gaps, and input validation', () => {
+    expect(maxWeightMatching([[0, 1, -1]])).toEqual([-1, -1]);
+    expect(maxWeightMatching([[0, 1, -1]], true)).toEqual([1, 0]);
+    expect(maxWeightMatching([[0, 1, 0]], true)).toEqual([1, 0]);
+    expect(maxWeightMatching([[2, 4, 0.5], [4, 7, 0.75]])).toEqual([-1, -1, -1, -1, 7, -1, -1, 4]);
+    for (const edges of [[[0, 0, 1]], [[-1, 2, 1]], [[0.5, 1, 1]], [[0, 1, Infinity]], [[0, 1, NaN]]]) {
+      expect(() => maxWeightMatching(edges)).toThrow();
+    }
+  });
+
   for (const maxcard of [false, true]) {
     it(`matches brute force on random graphs (maxcardinality=${maxcard})`, () => {
       const rng = createRng(12345 + (maxcard ? 1 : 0));
@@ -83,6 +95,22 @@ describe('maxWeightMatching', () => {
         const want = bruteForce(n, edges, maxcard);
         if (maxcard) expect(got.card).toBe(want.card);
         expect(got.weight).toBe(want.weight);
+      }
+    });
+
+    it(`matches brute force with signed weights and sparse vertex IDs (maxcardinality=${maxcard})`, () => {
+      const rng = createRng(9876 + Number(maxcard));
+      for (let trial = 0; trial < 600; trial++) {
+        const n = 2 + randomInt(rng, 9), edges = [];
+        for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+          if (rng() < 0.5) edges.push([2 * i, 2 * j, randomInt(rng, 21) - 10]);
+        }
+        const input = edges.map(edge => [...edge]);
+        const got = evaluate(maxWeightMatching(input, maxcard), edges);
+        const want = bruteForce(2 * n, edges, maxcard);
+        if (maxcard) expect(got.card).toBe(want.card);
+        expect(got.weight).toBe(want.weight);
+        expect(input).toEqual(edges);
       }
     });
   }

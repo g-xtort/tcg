@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // テスト用：大会データを組み立てる補助
 import { computeScores } from '../../public/shared/rules.js';
 

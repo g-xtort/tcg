@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { describe, it, expect } from 'vitest';
 import { generatePairings, validatePairing, buildHistory, pairKey } from '../../public/admin/engine/pairing.js';
 import { computeStandings } from '../../public/admin/engine/standings.js';

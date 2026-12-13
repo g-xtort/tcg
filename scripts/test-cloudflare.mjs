@@ -1,7 +1,9 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // テスト環境専用。既存管理者を変更せず、一時管理者と固有名の試験データを作成・削除する。
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, pbkdf2Sync } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { Client, key } from '../tests/e2e/client.js';
@@ -82,8 +84,21 @@ try {
   d1(dir + '/temporary-admin-' + runId + '.sql');
   await test('HTTPS配信・バージョン・静的画面', async () => {
     const info = await ok(new Client(base).get('/api/v1/common/server-info'));
-    assert.equal(info.appVersion, '0.3.0'); assert.equal(info.schemaVersion, 3);
+    assert.equal(info.appVersion, '0.3.1'); assert.equal(info.schemaVersion, 3);
     for (const path of ['/', '/admin/', '/player/', '/vendor/qrcode.mjs', '/admin/views/timer.js', '/admin/views/series.js']) assert.equal((await fetch(base + path)).status, 200);
+    for (const path of ['/', '/admin/', '/player/', '/apply/', '/legal/']) {
+      const res = await fetch(base + path);
+      assert.equal(res.status, 200);
+      assert.ok((await res.text()).includes('aria-label="ライセンス情報"'));
+    }
+    for (const [source, target] of [['COPYING', 'COPYING.txt'], ['COPYING.LESSER', 'COPYING.LESSER.txt'], ['THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.txt']]) {
+      const res = await fetch(base + '/legal/' + target);
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), readFileSync(new URL('../' + source, import.meta.url), 'utf8'));
+    }
+    const matching = await fetch(base + '/vendor/networkx-matching.js');
+    assert.equal(matching.status, 200);
+    assert.ok((await matching.text()).includes('SPDX-License-Identifier: BSD-3-Clause'));
   });
   await test('既定5万回PBKDF2の管理者ログイン・セッション', async () => {
     for (const c of [admin, admin2]) await ok(c.post('/api/v1/admin/login', { username, password }));

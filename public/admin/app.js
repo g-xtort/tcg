@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 管理者画面：認証・大会選択・ヘッダ常時表示・画面切替・定期更新。
 import { ApiError, Poller, get, post } from '../shared/api.js';
 import { badge, confirmDialog, dialog, fmtTime, h, mount, toast } from '../shared/ui.js';

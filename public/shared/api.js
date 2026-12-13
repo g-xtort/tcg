@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 共通APIクライアント。相対URL（同一オリジン）で呼び出し、接続先の設定を不要にする。
 
 export class ApiError extends Error {

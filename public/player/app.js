@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 対戦者画面：個別コードで本人認証 → 自分の卓番号・相手・結果報告／承認・履歴・公開順位。
 // マッチングエンジンは搭載しない。サーバから公開情報だけを取得する。
 import { ApiError, Poller, get, newKey, post } from '../shared/api.js';

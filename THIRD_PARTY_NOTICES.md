@@ -1,7 +1,7 @@
 # 第三者ソフトウェアのライセンス表記 / Third-Party Notices
 
 このアプリ（tcg-tournament）本体は GNU Lesser General Public License v3.0 or later（[COPYING.LESSER](COPYING.LESSER)、[COPYING](COPYING)）で配布しています。
-アプリに同梱、または実装の参考にした第三者のソフトウェア・アルゴリズムと、そのライセンスを以下に示します。
+アプリに同梱、移植、または実装の参考にした第三者のソフトウェア・アルゴリズムと、そのライセンスを以下に示します。第三者コードにアプリ本体のLGPL表記を一律に付与せず、下記の元のライセンスを保持します。
 
 ## 1. アプリに同梱しているもの
 
@@ -41,15 +41,57 @@ SOFTWARE.
 "QR Code" は株式会社デンソーウェーブの登録商標です。
 The word "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
 
+### NetworkX 最大重みマッチング（JavaScript移植）
+
+- 用途：スイスドローの第2回戦以降の組み合わせ最適化（一般グラフの最大重み・最大基数マッチング）
+- 同梱ファイル：`public/vendor/networkx-matching.js`
+- 呼び出し用の自作アダプター：`public/admin/engine/blossom.js`（アダプター自体はLGPL-3.0-or-later）
+- 移植元：NetworkX の `networkx/algorithms/matching.py` 内 `max_weight_matching`
+- 参照コミット：`78192bab48d7ddd56da50d5b6e9884c19867cdd5`
+- ソース：https://github.com/networkx/networkx/blob/78192bab48d7ddd56da50d5b6e9884c19867cdd5/networkx/algorithms/matching.py
+- ライセンス：https://github.com/networkx/networkx/blob/78192bab48d7ddd56da50d5b6e9884c19867cdd5/LICENSE.txt
+- ライセンス：BSD-3-Clause。著作権・条件・免責の全文は同梱ソース先頭と `LICENSES/NetworkX-BSD-3-Clause.txt` に保持。
+- 変更：2026年12月14日、PythonからJavaScriptへ移植。NetworkXのグラフAPIを辺リスト・Mapに、返却値を相手頂点配列に変更し、Python固有のデコレーターと実行時依存を除去。整数重みの最適性検査を保持。
+
+```text
+Copyright (c) 2004-2026, NetworkX Developers
+Aric Hagberg <hagberg@lanl.gov>
+Dan Schult <dschult@colgate.edu>
+Pieter Swart <swart@lanl.gov>
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following
+    disclaimer in the documentation and/or other materials provided
+    with the distribution.
+
+  * Neither the name of the NetworkX Developers nor the names of its
+    contributors may be used to endorse or promote products derived
+    from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+旧版では利用条件を確認できない `mwmatching.py` を参照して実装していた。現在の配布物ではその実装を除去し、上記のBSD-3-ClauseのNetworkX版を移植したコードに置き換えている。この変更は過去に配布した版の許諾状態を遡って変更するものではない。
+
 ## 2. 実装の参考にしたアルゴリズム
-
-以下はコードを同梱しておらず、このアプリ用に JavaScript で書き起こしたものです。出典を明記します。
-
-### 最大重みマッチング（Edmonds の Blossom 法）— `public/admin/engine/blossom.js`
-
-- アルゴリズム：Jack Edmonds の Blossom 法。Zvi Galil, "Efficient Algorithms for Finding Maximum Matching in Graphs", ACM Computing Surveys, 1986 に基づく O(n³) 解法
-- 実装の構成は、Joris van Rantwijk 氏の Python 実装 `mwmatching.py`（https://jorisvr.nl/article/maximum-matching）に沿っています
-- 注記：`mwmatching.py` の公開ページおよびソースには、ライセンスや利用条件の記載が見当たりません（2026年12月確認）。同じ Python 実装を元にしたコードは NetworkX（`networkx.algorithms.matching.max_weight_matching`、BSD-3-Clause）にも収録されています
 
 ### 疑似乱数生成（mulberry32）— `public/admin/engine/rng.js`
 

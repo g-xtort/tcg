@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { api, ApiError, get, post, Poller } from '../shared/api.js';
 import { badge, fmtDateTime, h, mount } from '../shared/ui.js';
 

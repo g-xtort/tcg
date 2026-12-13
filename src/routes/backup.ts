@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // バックアップ（JSON出力）と検証付き復元。認証秘密（参加コード・セッション・管理者）は含めない。
 import { RULE_VERSION, SCHEMA_VERSION } from '../../public/shared/rules.js';
 import { requireSecret } from '../lib/auth';

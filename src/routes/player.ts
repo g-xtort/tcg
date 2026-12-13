@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 参加者API：個別参加コードによる認証、自分の対戦の閲覧・結果報告・承認、公開順位。
 import { RuleError, validateResultInput } from '../../public/shared/rules.js';
 import { checkRateLimit, clearFailures, clientIp, createSession, recordFailure, requirePlayer, requireSecret } from '../lib/auth';

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 管理者API：組み合わせ下書き・公開・取消・締切、結果確定・訂正、最終順位確定。
 import { BYE_POINTS, RULE_VERSION, RuleError, standardRounds, validateResultInput } from '../../public/shared/rules.js';
 import { audit, bumpRevision, guard, guardedBatch, nowIso, requireEventRow, withIdempotency, EventRow, RoundRow, MatchRow } from '../lib/db';

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 管理者API：初期登録・ログイン、大会、参加者、罰則、監査ログ。
 import { MAX_PLAYERS, PENALTY_TYPES, RULE_VERSION } from '../../public/shared/rules.js';
 import {

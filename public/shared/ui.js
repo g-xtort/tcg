@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 共通UI部品（DOM組立・ダイアログ・トースト・書式）。innerHTML に利用者入力を入れないこと。
 
 /** 要素を作る。attrs の on* はイベント、class/className は class、それ以外は属性。children は文字列・Node・配列。 */

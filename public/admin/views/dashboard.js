@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 運営ダッシュボード：現在回戦・参加人数・確定数・未処理一覧・次の操作・参加用URL/QR。
 import { qrcode } from '../../vendor/qrcode.mjs';
 import { badge, h, mount, downloadFile, toast } from '../../shared/ui.js';

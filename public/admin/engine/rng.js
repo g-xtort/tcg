@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // シード付き疑似乱数（mulberry32）。生成シードを保存し、同じ入力から同じ組み合わせを再現する。
 
 export function createRng(seed) {

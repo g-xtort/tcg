@@ -1,10 +1,12 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 共通API：サーバ情報、大会の公開情報、ログアウト。
 import { RULE_VERSION, SCHEMA_VERSION } from '../../public/shared/rules.js';
 import { clearCookie, revokeSession } from '../lib/auth';
 import { json, notFound, readJson } from '../lib/http';
 import { Ctx, Router } from '../router';
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.3.1';
 export const API_VERSION = 'v1';
 
 export function registerCommon(r: Router) {

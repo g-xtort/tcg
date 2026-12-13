@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // 参加者管理：登録（個別コード発行・コード票印刷）、名前変更、棄権・失格、コード再発行、削除。
 import { del, patch, post } from '../../shared/api.js';
 import { PLAYER_STATUS, MAX_PLAYERS } from '../../shared/rules.js';

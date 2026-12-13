@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import { get, post, Poller } from '../../shared/api.js';
 import { h, mount, confirmDialog } from '../../shared/ui.js';
 import { timerState, formatRemaining } from '../../shared/timer.js';

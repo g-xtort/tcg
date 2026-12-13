@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // セッション（HttpOnly Cookie）・CSRF 対策・ログイン試行制限。
 import { hmacHex, randomToken } from './crypto';
 import { Env, nowIso } from './db';

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // D1 の共通処理：ガード付きバッチ、監査ログ、冪等性キー。
 import { notFound } from './http';
 

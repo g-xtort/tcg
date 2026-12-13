@@ -1,3 +1,5 @@
+// Copyright (C) 2026 g-xtort
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // wrangler dev（ローカル D1 / Miniflare）を専用の永続化ディレクトリで起動し、API を実際に叩いて検証する。
 import { spawn, execSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
