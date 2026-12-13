@@ -86,6 +86,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .row.between { justify-content: space-between; }
 .stack > * + * { margin-top: 12px; }
 .grid { display: grid; gap: 12px; }
+.grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.grid.cols-2 > .field { min-width: 0; }
 .grid.cols-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .grow { flex: 1 1 auto; }
 

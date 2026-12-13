@@ -84,7 +84,7 @@ try {
   d1(dir + '/temporary-admin-' + runId + '.sql');
   await test('HTTPS配信・バージョン・静的画面', async () => {
     const info = await ok(new Client(base).get('/api/v1/common/server-info'));
-    assert.equal(info.appVersion, '0.3.2'); assert.equal(info.schemaVersion, 3);
+    assert.equal(info.appVersion, '0.3.3'); assert.equal(info.schemaVersion, 3);
     for (const path of ['/', '/admin/', '/player/', '/vendor/qrcode.mjs', '/admin/views/timer.js', '/admin/views/series.js']) assert.equal((await fetch(base + path)).status, 200);
     for (const path of ['/', '/admin/', '/player/', '/apply/', '/legal/']) {
       const res = await fetch(base + path);
@@ -176,6 +176,24 @@ try {
     const restored = await ok(admin.post('/api/v1/admin/events/import', { backup, confirm: true }));
     const snapshot = await ok(admin.get('/api/v1/admin/events/' + restored.eventId + '/snapshot'));
     assert.deepEqual(snapshot.decisions[0].playerIds.map(id => snapshot.decisions[0].rolls[0][id]), [6, 2]);
+  });
+  await test('総合ランキングの未連携案内・新規名簿への関連付け・再集計', async () => {
+    const e = await create(0, 'series-unlinked');
+    const player = (await ok(admin.post(e.path + '/players', { players: [{ name: prefix + '未' }] }))).players[0];
+    await ok(admin.post(e.path + '/finish', e.ranking(await e.snapshot())));
+    const body = { name: prefix + 'repaired', points: [10], eventIds: [e.id] };
+    const blocked = await expectStatus(admin.post('/api/v1/admin/series', body), 409);
+    assert.equal(blocked.error.code, 'series_unlinked_players');
+    assert.equal(blocked.error.events[0].unlinkedPlayers[0].id, player.id);
+    const status = (await ok(admin.get('/api/v1/admin/series/events'))).events.find(x => x.id === e.id);
+    assert.equal(status.hasFinalRanking, true); assert.equal(status.unlinkedPlayers.length, 1);
+    const linked = await ok(admin.put(e.path + '/players/' + player.id + '/competitor', { createCompetitor: true }));
+    assert.equal((await expectStatus(admin.put(e.path + '/players/' + player.id + '/competitor', { createCompetitor: true }), 409)).error.code, 'competitor_already_linked');
+    assert.equal((await ok(admin.get('/api/v1/admin/series/events'))).events.find(x => x.id === e.id).unlinkedPlayers.length, 0);
+    const series = await ok(admin.post('/api/v1/admin/series', body));
+    const data = await ok(admin.get('/api/v1/admin/series/' + series.id));
+    assert.equal(data.rows.length, 1); assert.equal(data.rows[0].competitorId, linked.competitorId);
+    assert.equal(aggregateSeries(data.rows, [10])[0].points, 10);
   });
   await test('共通名簿・2大会の順位ポイント・同名選手の区別', async () => {
     const roster = [];
