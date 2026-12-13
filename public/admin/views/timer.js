@@ -27,7 +27,8 @@ export function renderTimer(main) {
     lastPhase = s.phase;
   };
   const accept = data => {
-    if (!active) return;
+    // 操作前に始まった定期取得の応答が後から届いても、新しい状態を上書きしない。
+    if (!active || (timer && data.timer.version < timer.version)) return;
     const changed = !timer || timer.version !== data.timer.version;
     timer = data.timer;
     anchor = { server: Date.parse(data.serverTime), local: performance.now() };

@@ -307,9 +307,11 @@ async function loadPairings(force = false) {
   if (pairingsLoading || (pairings?.error && !force)) return;
   if (pairings && !force && pairings.round === state.event.currentRound && pairings.rev === state.revision) return;
   pairingsLoading = true;
+  // 取得中に大会が更新されたら再取得できるよう、取得開始時点の版を記録する。
+  const round = state.event.currentRound, rev = state.revision;
   try {
     const data = await get(`/player/events/${encodeURIComponent(eventId)}/pairings`);
-    pairings = { round: state.event.currentRound, rev: state.revision, list: data.pairings };
+    pairings = { round, rev, list: data.pairings };
   } catch (e) {
     pairings = { error: e.message };
   } finally { pairingsLoading = false; }
